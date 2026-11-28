@@ -5,12 +5,12 @@
  * 固定領域と登録レコードの読み書きはwire.protoの生成codec、分割反復はwire-transfer.tsを使う。
  * 動的署名・指紋・連番・nonce・Worker受付ACKは本ファイルと既存の所有者が検査する。
  * Control=f364140d(Write)、Result=f364140e(Read)、Event=f364140f(Read)。UUID末尾は既存Serviceと共通。
- * 全パケットは20バイト以下、整数はlittle endian。Controlはversion:u8=1,op:u8,seq:u16,nonce:u32。
- * BEGIN(1)はtotal:u16@8,CRC32:u32@10で14バイト。DATA(2)はoffset:u16@8,data@10で11〜20バイト。
+ * 全パケットは20バイト以下、整数はlittle endian。Controlはversion:u8=2,op:u8,seq:u16,nonce:u32。
+ * BEGIN(1)はtotal:u16@8の10バイト。通信CRCは使わない。DATA(2)はoffset:u16@8,data@10で11〜20バイト。
  * COMMIT(3)・END(5)は8バイト、ACK(4)はrequestId:u32@8の12バイト。連番は非0で折り返さない。
  * Resultは20バイト。Controlの先頭8バイトをechoし、code:u8@8,state:u8@9,received:u16@10、残り0。
  * code=0成功/1形式/2順序/3範囲/4混雑/5指紋不一致/6期限。state=0未登録/1受信/2登録済み。
- * 設定はversion:u8=1,count:u8,予約0:u16,baseApiHash[32]@4,rpcApiHash[32]@36,registryHash[32]@68、
+ * 設定はversion:u8=2,count:u8,予約0:u16,baseApiHash[32]@4,rpcApiHash[32]@36,registryHash[32]@68、
  * 各10バイトのnativeId:u16,objectId:u16,methodId:u16,classId:u16,argc:u8,予約0:u8が@100から続く。
  * methodId=0は代理取得、その他はNone戻り値。追加nativeIdは基本APIの最大ID直後から連続させる。
  * Eventは20バイト。version:u8@0,kind:u8@1(0空/1要求/2障害),nonce:u32@2,id:u32@6,object:u16@10,
@@ -26,7 +26,6 @@
 import { forWireChunks } from "./wire-transfer";
 import * as wire from "./device-wire.generated";
 import type { RemoteProgramBuild } from "../python/remote";
-import { bytecodeCrc32 } from "./bytecode-transfer";
 
 /** 現接続へ限定した専用GATT窓口。各操作は通常指令と共通の待ち列を使う。 */
 export interface RpcChannel {
@@ -86,7 +85,7 @@ export function encodeRpcConfiguration(build: RemoteProgramBuild): Uint8Array {
     return data;
 }
 
-/** ACKと未配送要求を別々に読み、世代・連番・CRCを照合するRPCの1実行。 */
+/** ACKと未配送要求を別々に読み、世代・連番を照合するRPCの1実行。 */
 export class RpcTransport {
     /** Controlの連番。セッション中は折り返さない。 */
     private sequence = 0;
@@ -121,9 +120,9 @@ export class RpcTransport {
         throw new Error("RPC操作の受付結果が届きません");
     }
 
-    /** 全体CRCと順序を付けて公開定義を登録する。 */
+    /** 全長と受信位置を確認して公開定義を登録する。 */
     async configure(data: Uint8Array, signal: AbortSignal): Promise<void> {
-        const begin = wire.encodeRemoteBeginBody({ total: data.length, crc: bytecodeCrc32(data) });
+        const begin = wire.encodeRemoteBeginBody({ total: data.length });
         signal.throwIfAborted();
         await this.send(rpcProtocol.begin, begin);
         await forWireChunks(data, wire.wireLimits.RemoteFrame.payload - wire.wireLayouts.Offset16.byteLength, () => signal.throwIfAborted(), async (chunk, offset) => {

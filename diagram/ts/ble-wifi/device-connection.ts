@@ -842,7 +842,7 @@ export class DeviceConnection {
      * const analysis = await analyzePython(module, signal);
      * const bytes = generateBytecode(analysis);
      * const receipt = await diagramDevice.rpc.call("program.upload", { code: bytes }, { signal });
-     * // receipt.byteLengthとreceipt.crc32はESP32が保持完了を返した内容。
+     * // receipt.byteLengthとreceipt.revisionはESP32が保持完了を返した内容。
      * ```
      *
      * 接続済みでWi-Fi設定・切替中でない場合に利用できる。送信元はコピーし、同時に複数の転送は行わない。

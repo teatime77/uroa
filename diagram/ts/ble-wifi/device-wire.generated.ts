@@ -26,19 +26,18 @@ export const wireLayouts = {
             "state": 7,
             "received": 8,
             "revision": 12,
-            "crc": 16
+            "reserved": 16
         }
     },
     "BundleHeader": {
-        "byteLength": 24,
+        "byteLength": 20,
         "offset": {
             "signature": 0,
             "version": 4,
             "flags": 6,
             "length": 8,
             "breakpoints": 12,
-            "points": 16,
-            "crc": 20
+            "points": 16
         }
     },
     "DebugHeader": {
@@ -74,7 +73,7 @@ export const wireLayouts = {
             "stopId": 4,
             "revision": 8,
             "size": 12,
-            "crc": 16
+            "pc": 16
         }
     },
     "SnapshotHeader": {
@@ -198,10 +197,9 @@ export const wireLayouts = {
         }
     },
     "RemoteBeginBody": {
-        "byteLength": 6,
+        "byteLength": 2,
         "offset": {
-            "total": 0,
-            "crc": 2
+            "total": 0
         }
     },
     "Offset16": {
@@ -211,11 +209,9 @@ export const wireLayouts = {
         }
     },
     "DebugListBody": {
-        "byteLength": 12,
+        "byteLength": 4,
         "offset": {
-            "count": 0,
-            "crc": 4,
-            "imageCrc": 8
+            "count": 0
         }
     },
     "DebugChunkBody": {
@@ -257,62 +253,59 @@ export const wireLayouts = {
 
 export const wireDefaults = {
     "TransferHeader": {
-        "version": 2
-    },
-    "TransferBegin": {
-        "version": 2
+        "version": 3
     },
     "TransferResult": {
-        "version": 2
+        "version": 3
     },
     "BundleHeader": {
         "signature": 844255317,
-        "version": 1
+        "version": 2
     },
     "DebugHeader": {
-        "version": 1
+        "version": 2
     },
     "DebugBegin": {
-        "version": 1
+        "version": 2
     },
     "DebugData": {
-        "version": 1
+        "version": 2
     },
     "DebugChunk": {
-        "version": 1
+        "version": 2
     },
     "DebugExecute": {
-        "version": 1
+        "version": 2
     },
     "DebugResult": {
-        "version": 1
+        "version": 2
     },
     "DebugEvent": {
-        "version": 2
+        "version": 3
     },
     "SnapshotHeader": {
         "version": 6
     },
     "RemoteHeader": {
-        "version": 1
+        "version": 2
     },
     "RemoteBegin": {
-        "version": 1
+        "version": 2
     },
     "RemoteData": {
-        "version": 1
+        "version": 2
     },
     "RemoteAck": {
-        "version": 1
+        "version": 2
     },
     "RemoteResult": {
-        "version": 1
+        "version": 2
     },
     "RemoteEvent": {
-        "version": 1
+        "version": 2
     },
     "RegistryHeader": {
-        "version": 1
+        "version": 2
     },
     "TelemetryHeader": {
         "version": 3
@@ -370,7 +363,7 @@ export const wireValues = {
         "Order": 2,
         "Range": 3,
         "Memory": 4,
-        "Crc": 5,
+        "Reserved5": 5,
         "Invalid": 6,
         "Timeout": 7,
         "Busy": 8,
@@ -389,7 +382,7 @@ export const wireValues = {
         "Order": 2,
         "Range": 3,
         "Memory": 4,
-        "Crc": 5,
+        "Reserved5": 5,
         "Invalid": 6,
         "Busy": 7,
         "Stale": 8,
@@ -459,7 +452,7 @@ export const wireMessages: Readonly<Record<string, Readonly<Record<number, strin
         "2": "順序・位置不正",
         "3": "範囲外",
         "4": "メモリ不足",
-        "5": "CRC不一致",
+        "5": "予約値5",
         "6": "コード・PC不正",
         "7": "受信期限切れ",
         "8": "混雑",
@@ -471,7 +464,7 @@ export const wireMessages: Readonly<Record<string, Readonly<Record<number, strin
         "2": "順序不正",
         "3": "範囲外",
         "4": "メモリ不足",
-        "5": "CRC不一致",
+        "5": "予約値5",
         "6": "不正なブレークポイント",
         "7": "VM実行中または通信混雑",
         "8": "プログラムまたは停止情報が失効",
@@ -582,7 +575,7 @@ export interface WireTransferResult {
     state: number;
     received: number;
     revision: number;
-    crc: number;
+    reserved: number;
 }
 
 /** 部分領域を復号する。全パケットの長さ・版・状態は呼出元で検査する。 */
@@ -597,7 +590,7 @@ export function readTransferResult(view: DataView, offset = 0): WireTransferResu
         state: view.getUint8(offset + 7),
         received: view.getUint32(offset + 8, true),
         revision: view.getUint32(offset + 12, true),
-        crc: view.getUint32(offset + 16, true),
+        reserved: view.getUint32(offset + 16, true),
     };
 }
 
@@ -608,12 +601,11 @@ export interface WireBundleHeader {
     length: number;
     breakpoints: number;
     points: number;
-    crc: number;
 }
 
 /** 必要な整数幅を検査して既存領域へ書く。 */
 export function writeBundleHeader(view: DataView, offset: number, packet: WireBundleHeader): void {
-    region(view, offset, 24);
+    region(view, offset, 20);
     if (!Number.isInteger(packet.signature) || packet.signature < 0 || packet.signature > 4294967295) {
         throw new RpcError(RpcCode.InvalidArgument, "BundleHeader.signatureが整数幅の範囲外です。");
     }
@@ -638,10 +630,6 @@ export function writeBundleHeader(view: DataView, offset: number, packet: WireBu
         throw new RpcError(RpcCode.InvalidArgument, "BundleHeader.pointsが整数幅の範囲外です。");
     }
     view.setUint32(offset + 16, packet.points, true);
-    if (!Number.isInteger(packet.crc) || packet.crc < 0 || packet.crc > 4294967295) {
-        throw new RpcError(RpcCode.InvalidArgument, "BundleHeader.crcが整数幅の範囲外です。");
-    }
-    view.setUint32(offset + 20, packet.crc, true);
 }
 
 export interface WireDebugHeader {
@@ -718,7 +706,7 @@ export interface WireDebugEvent {
     stopId: number;
     revision: number;
     size: number;
-    crc: number;
+    pc: number;
 }
 
 /** 部分領域を復号する。全パケットの長さ・版・状態は呼出元で検査する。 */
@@ -732,7 +720,7 @@ export function readDebugEvent(view: DataView, offset = 0): WireDebugEvent {
         stopId: view.getUint32(offset + 4, true),
         revision: view.getUint32(offset + 8, true),
         size: view.getUint32(offset + 12, true),
-        crc: view.getUint32(offset + 16, true),
+        pc: view.getUint32(offset + 16, true),
     };
 }
 
@@ -1069,28 +1057,23 @@ export function writeDeviceServo(view: DataView, offset: number, packet: WireDev
 
 export interface WireRemoteBeginBody {
     total: number;
-    crc: number;
 }
 
 /** 必要な整数幅を検査して既存領域へ書く。 */
 function writeRemoteBeginBody(view: DataView, offset: number, packet: WireRemoteBeginBody): void {
-    region(view, offset, 6);
+    region(view, offset, 2);
     if (!Number.isInteger(packet.total) || packet.total < 0 || packet.total > 65535) {
         throw new RpcError(RpcCode.InvalidArgument, "RemoteBeginBody.totalが整数幅の範囲外です。");
     }
     view.setUint16(offset + 0, packet.total, true);
-    if (!Number.isInteger(packet.crc) || packet.crc < 0 || packet.crc > 4294967295) {
-        throw new RpcError(RpcCode.InvalidArgument, "RemoteBeginBody.crcが整数幅の範囲外です。");
-    }
-    view.setUint32(offset + 2, packet.crc, true);
 }
 
 /** 固定領域と可変長本体を一度だけコピーして送信用に作る。 */
 export function encodeRemoteBeginBody(packet: WireRemoteBeginBody, tail?: Uint8Array): Uint8Array<ArrayBuffer> {
-    const bytes = new Uint8Array(6 + (tail?.byteLength ?? 0));
+    const bytes = new Uint8Array(2 + (tail?.byteLength ?? 0));
     writeRemoteBeginBody(new DataView(bytes.buffer), 0, packet);
     if (tail) {
-        bytes.set(tail, 6);
+        bytes.set(tail, 2);
     }
     return bytes;
 }
@@ -1120,33 +1103,23 @@ export function encodeOffset16(packet: WireOffset16, tail?: Uint8Array): Uint8Ar
 
 export interface WireDebugListBody {
     count: number;
-    crc: number;
-    imageCrc: number;
 }
 
 /** 必要な整数幅を検査して既存領域へ書く。 */
 function writeDebugListBody(view: DataView, offset: number, packet: WireDebugListBody): void {
-    region(view, offset, 12);
+    region(view, offset, 4);
     if (!Number.isInteger(packet.count) || packet.count < 0 || packet.count > 4294967295) {
         throw new RpcError(RpcCode.InvalidArgument, "DebugListBody.countが整数幅の範囲外です。");
     }
     view.setUint32(offset + 0, packet.count, true);
-    if (!Number.isInteger(packet.crc) || packet.crc < 0 || packet.crc > 4294967295) {
-        throw new RpcError(RpcCode.InvalidArgument, "DebugListBody.crcが整数幅の範囲外です。");
-    }
-    view.setUint32(offset + 4, packet.crc, true);
-    if (!Number.isInteger(packet.imageCrc) || packet.imageCrc < 0 || packet.imageCrc > 4294967295) {
-        throw new RpcError(RpcCode.InvalidArgument, "DebugListBody.imageCrcが整数幅の範囲外です。");
-    }
-    view.setUint32(offset + 8, packet.imageCrc, true);
 }
 
 /** 固定領域と可変長本体を一度だけコピーして送信用に作る。 */
 export function encodeDebugListBody(packet: WireDebugListBody, tail?: Uint8Array): Uint8Array<ArrayBuffer> {
-    const bytes = new Uint8Array(12 + (tail?.byteLength ?? 0));
+    const bytes = new Uint8Array(4 + (tail?.byteLength ?? 0));
     writeDebugListBody(new DataView(bytes.buffer), 0, packet);
     if (tail) {
-        bytes.set(tail, 12);
+        bytes.set(tail, 4);
     }
     return bytes;
 }

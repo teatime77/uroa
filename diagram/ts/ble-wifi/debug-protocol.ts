@@ -1,14 +1,14 @@
 /**
- * Python BLE／Wi-Fiデバッグ通信の中心契約。Control/Resultはversion=1、Eventはversion=2。
+ * Python BLE／Wi-Fiデバッグ通信の中心契約。Control/Resultはversion=2、Eventはversion=3。
  * device-connection.tsが接続世代、control-connection.tsが通常指令と共有する待ち列を所有する。
  * 本ファイルが一覧転送と停止値の復号を行う。PythonのStart時の一覧はbytecode-transfer.tsの一括転送に含める。
  * ESP32のbytecode_debugger.cppがloop()で要求を処理し、bytecode_vm.cppが停止値を作る。
  * 要求・結果・Event・Snapshotの固定領域はwire.protoの生成codecを使う。
- * 分割反復はwire-transfer.tsを共有し、PC・停止ID・所有コード・CRCの照合は本ファイルに残す。
+ * 分割反復はwire-transfer.tsを共有し、PC・停止ID・所有コードの照合は本ファイルに残す。
  */
 import { forWireChunks } from "./wire-transfer";
 import * as wire from "./device-wire.generated";
-import { bytecodeCrc32, type BytecodeReceipt } from "./bytecode-transfer";
+import { type BytecodeReceipt } from "./bytecode-transfer";
 
 /**
  * デバッグ通信の版・上限・結果名と状態番号を共有する定義。
@@ -34,12 +34,12 @@ const debugActions: Record<DebugAction, number> = { continue: wire.wireValues.De
  * BLEは従来の4 Characteristic、Wi-FiはPOST /debug-controlまたはWS op=debug-controlと、
  * GET /debug-result、/debug-event、/debug-dataを使う。各バイト形式は同じで20バイト以下。
  * Wi-FiのReadはWS利用時もHTTPを使い、1秒周期で停止Eventを確認する。センサー通知へ混在させない。
- * Readの応答と署名形式はbytecode-transfer.tsのuploadBytecode()に記したResultと同じで、署名のresourceだけを各窓口名にする。
+ * Readの応答と署名形式はrobot-wifi.tsの認証済みReadと共通で、resourceに各窓口名を使う。
  * 要求はsession|counter|path|payload、応答はsession|resource|counter|dataをHMACで検証する。
  * ACK・Event・DataはESP32で別々に保持し、同一接続内でも通知によってACKを上書きしない。
  * BLE Notifyは読出しの契機に使い、どちらの経路もEvent Readで最新の停止状態を確定する。
  * 切断・切替では接続の経路と世代を組で照合し、旧要求・Snapshot・要求番号を失効させる。
- * プログラム世代・stopId・PC・CRC・Data選択とACK照合は共通のPythonDebugTransportが担当する。
+ * プログラム世代・stopId・PC・Data選択とACK照合は共通のPythonDebugTransportが担当する。
  * F9の行からPCへの変換はpython/debug-info.tsが担当する。
  *
  * 同じServiceのUUID末尾は既存と共通で、先頭はControl=f3641409(Write with response)、
@@ -101,10 +101,6 @@ export interface DebugEvent {
      * 保持コードまたは停止データ全体のバイト数。
      */
     byteLength: number;
-    /**
-     * 対応するコードまたは停止データ全体のCRC-32。
-     */
-    crc32: number;
     /**
      * 非Paused時に受け取る実行命令数。native呼出しの再試行も含む。
      */
@@ -187,22 +183,22 @@ export interface DebugSnapshot {
 type RunTransport = <T>(operation: () => Promise<T>) => Promise<T>;
 
 /**
- * Event version=2の長さ・状態別フィールドを検証し、非Pausedの進捗をSnapshotと区別する。
+ * Event version=3の長さ・状態別フィールドを検証し、非Pausedの進捗をSnapshotと区別する。
  *
  * Eventは20バイト: version:u8@0=2、state:u8@1、code:u8@2、VM error:u8@3、stopId/errorPc:u32@4、
- * revision:u32@8、Snapshot長:u32@12、Snapshot CRC32:u32@16。stateは既存0〜4、Paused=5。
+ * revision:u32@8、Snapshot長:u32@12、非PausedのPC:u32@16（Pausedは0）。stateは既存0〜4、Paused=5。
  * Paused到達時に自動取得する。Notify欠落は1秒ごとのEvent Readで回復する。
  * 購読には停止値の全受信前にPausedのEventを渡し、PythonBlockが最大化と取得中の表示を行う。
  * Halted/Stopped/ErrorもEventとして渡す。Start/Stop時は前回のEvent比較をリセットする。
- * Pausedでは@3=0、@4=stopId、@12=Snapshot長、@16=Snapshot CRC32として扱う。
+ * Pausedでは@3=0、@4=stopId、@12=Snapshot長、@16=0として扱う。
  * 非Pausedでは@12=実行命令数（native再試行を含む）、@16=現在PC。Errorだけ@3=VMエラー番号、@4=失敗PC。
  * 非Error・非Pausedの@3/@4は0。SnapshotのcodeとVMエラー番号は別の名前空間。
  * VMエラーは0～23。20=配列添字・uint8範囲、21=shape・サイズ、22=未対応の配列オプション、23=Noneへのアクセス。
  * RunningのPC・命令数は最大1秒に1回、状態・世代変更は即時公開する。実行中のSnapshot取得は行わない。
  * PythonBlockが実行状態とPC・命令数を表示し、DeviceConnectionが[Python VM]へ同じ情報を出力する。
- * Eventはversion=2だけを受理し、旧版は形式エラーとする。Control/Resultのversion=1は現行のまま。
+ * Eventはversion=3、Control/Resultはversion=2だけを受理する。旧版へのフォールバックはしない。
  * stopIdはデバイス稼働中に再利用しない。開始成功Resultを実行状態・進捗として扱わない。
- * CRCは既存bytecode-transfer.tsのCRC-32/ISO-HDLCと同一。Snapshot上限は256KiB。
+ * Snapshot上限は256KiB。CRCと自動再送は使わず、停止ID・世代・全長を照合する。
  * @param view Event全20バイト。同一接続のReadから取得する。
  * @returns 検証済みの実行状態または停止通知。
  * @throws {Error} 版・値・予約領域・停止情報の範囲が不正な場合。
@@ -224,15 +220,14 @@ function parseEvent(view: DataView): DebugEvent {
         state, code: packet.code, revision: packet.revision,
         stopId: progress ? 0 : packet.stopId,
         byteLength: progress ? 0 : packet.size,
-        crc32: progress ? 0 : packet.crc,
         instructions: progress ? packet.size : undefined,
-        pc: progress ? packet.crc : undefined,
+        pc: progress ? packet.pc : undefined,
         vmError: progress ? vmError : undefined,
         errorPc: progress && state === 4 ? packet.stopId : undefined,
     };
     if (paused && event.code === 0 && (event.stopId === 0 || event.revision === 0
         || event.byteLength < 28 || event.byteLength > debugProtocol.maxSnapshotLength)
-        || !paused && (event.stopId !== 0 || event.byteLength !== 0 || event.crc32 !== 0)) {
+        || !paused && (event.stopId !== 0 || event.byteLength !== 0)) {
         throw new Error("デバッグ停止通知の範囲が不正です。");
     }
     return event;
@@ -251,17 +246,17 @@ function parseEvent(view: DataView): DebugEvent {
  * 既存の数値・文字列・フレーム表示は維持し、GC用のデバッグデータを保持しない。
  * BPチェーンと同一ビルドのCALL・関数範囲からフレームを復元する。最小長28バイト、上限256KiB。
  * @param bytes 同一停止の全データ。
- * @param event 長さとCRCを照合する停止通知。
+ * @param event 停止ID・世代・長さを照合する停止通知。
  * @returns 検証済みの値スロットと文字列。
- * @throws {Error} 版・タグ・型・範囲・CRCが不正な場合。
+ * @throws {Error} 版・タグ・型・範囲が不正な場合。
  */
 function decodeSnapshot(bytes: Uint8Array, event: DebugEvent): DebugSnapshot {
     const headerLength = wire.wireLayouts.SnapshotHeader.byteLength;
     const slotLength = wire.wireLayouts.SnapshotValue.byteLength;
     const stringHeaderLength = wire.wireLayouts.StringHeader.byteLength;
     const countLength = wire.wireLayouts.Word32.byteLength;
-    if (bytes.length < headerLength + countLength || bytes.length !== event.byteLength || bytecodeCrc32(bytes) !== event.crc32) {
-        throw new Error("デバッグ停止データのCRCが一致しません。");
+    if (bytes.length < headerLength + countLength || bytes.length !== event.byteLength) {
+        throw new Error("デバッグ停止データの長さが一致しません。");
     }
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const header = wire.readSnapshotHeader(view);
@@ -377,7 +372,7 @@ export class PythonDebugTransport {
      */
     private downloading?: number;
     /**
-     * 全件・CRC・構造を検証済みの停止ID。
+     * 全件・構造を検証済みの停止ID。
      */
     private completed?: number;
     /**
@@ -429,13 +424,13 @@ export class PythonDebugTransport {
     /**
      * 同じControl/Result/Dataを使う要求を直列化する。PING用の共通待ち列は操作ごとに返す。
      *
-     * 整数はlittle endian。Control共通8バイト: version:u8@0=1、op:u8@1、requestId:u16@2、
+     * 整数はlittle endian。Control共通8バイト: version:u8@0=2、op:u8@1、requestId:u16@2、
      * programRevision:u32@4。requestIdは接続内で1から単調増加し、周回前に再接続する。
-     * 同じ直前要求の再送はACKを再公開する。GATT Write成功だけを処理完了とは扱わない。
-     * op=1 BEGIN: 20バイト、個数:u32@8、一覧CRC32:u32@12、元イメージCRC32:u32@16。
+     * 自動再送は行わない。GATT Write成功とloop()での処理結果は区別する。
+     * op=1 BEGIN: 12バイト、個数:u32@8。対象コードは共通ヘッダーのprogramRevisionで照合する。
      * op=2 DATA: 14〜20バイト、開始index:u32@8、PC:u16の昇順列@12（最大4個）。
-     * op=3 COMMIT: 8バイト。全件・CRC・全PCの命令境界を検証してから全置換する。
-     * op=4 STATUS: 8バイト、revision=0。保持イメージのrevision・元CRC・全体長を取得する。
+     * op=3 COMMIT: 8バイト。全件・全PCの命令境界を検証してから全置換する。
+     * op=4 STATUS: 8バイト、revision=0。保持イメージのrevision・全体長を取得する。
      * op=5 CHUNK: 16バイト、stopId:u32@8、Snapshot内offset:u32@12。
      * op=6 ABORT: 8バイト。未完了一覧だけを破棄する。
      * op=7/8/9 POINTS_BEGIN/DATA/COMMIT: 1/2/3と同じ形式で、ステップ用PC表を別に全置換する。
@@ -443,7 +438,7 @@ export class PythonDebugTransport {
      * VMは1PC=1bitで保持する。CALL継続は表へ含めず、In/Overで文の途中に停止しない。
      * op=10 CONTINUE、11 OVER、12 IN、13 OUT: 12バイト、現在のstopId:u32@8。
      * PausedかつSnapshot/世代/stopId一致、一覧受信中でない場合だけ受け付け、Result.valueで消費したstopIdを返す。
-     * 成功後は旧Snapshotを破棄する。同じ直前requestId・内容の再送は再実行せず同じACKを返す。
+     * 成功後は旧Snapshotを破棄する。同じか古いrequestIdは再実行しない。
      * 古いstopIdの操作は再開後や別の停止へ適用しない。モジュールのOUTは拒否する。
      * 両一覧のBEGIN/DATA/COMMITはRunningでは拒否する。0個COMMITでその表を全解除。
      * ブレークポイントは最大4096個、ステップ用は最大65536個、受信無進捗期限5秒。
@@ -451,10 +446,10 @@ export class PythonDebugTransport {
      *
      * Resultは20バイト: version:u8@0、op:u8@1、requestId:u16@2、code:u8@4、VM state:u8@5、
      * 予約:u16@6=0、revision:u32@8、value:u32@12、extra:u32@16。
-     * STATUSのvalue=元CRC、extra=全体長。DATA/COMMITのvalue=受信／確定個数。
+     * STATUSのvalue=0、extra=全体長。DATA/COMMITのvalue=受信／確定個数。
      * CHUNKのvalue=選択offset、extra=Dataの長さ1〜20。Data設定後にACKを公開し、
      * ACK確認後にDataをReadする。論理要求は直列化し、別チャンク選択を途中へ挟まない。
-     * code: 0成功、1形式、2順序、3範囲、4メモリ、5CRC、6不正PC等、7実行中／混雑、8世代／停止失効、9期限。
+     * code: 0成功、1形式、2順序、3範囲、4メモリ、5予約、6不正PC等、7実行中／混雑、8世代／停止失効、9期限。
      */
     private request(op: number, revision: number, body = new Uint8Array(), signal?: AbortSignal,
         readData = false): Promise<{ /** ESP32が確定したプログラムを識別する世代番号。 */ revision: number; /** 通信応答の操作別の値。 */ value: number; /** 通信応答の操作別の補助値。 */ extra: number; /** コピー済みの通信データ。 */ data?: Uint8Array }> {
@@ -468,7 +463,6 @@ export class PythonDebugTransport {
             };
             await this.run(write);
             const deadline = performance.now() + debugProtocol.timeoutMs;
-            let retryAt = performance.now() + 400;
             while (performance.now() < deadline) {
                 this.check(signal);
                 const reply = await this.run(() => this.channel.readResult());
@@ -477,11 +471,6 @@ export class PythonDebugTransport {
                 if (reply.byteLength !== wire.wireLayouts.DebugResult.byteLength || result.version !== debugProtocol.version || result.state > 5
                     || result.reserved !== 0) {
                     throw new Error("デバッグ受付結果の形式が不正です。");
-                }
-                if (performance.now() >= retryAt) {
-                    // 同じ要求番号・内容を再送する。VM操作もデバイスの直前ACK再公開で二重実行しない。
-                    await this.run(write);
-                    retryAt = performance.now() + 400;
                 }
                 if (result.request === id && result.op === op) {
                     const code = result.code;
@@ -512,9 +501,9 @@ export class PythonDebugTransport {
      * 1/2/3と7/8/9の共通段階転送。どちらも確定まで部分一覧を実行へ使わない。
      *
      * 一覧は命令列先頭=0のPCであり、ソース行番号ではない。検証済み命令のbit7だけをESP32で変更し、
-     * 元イメージのCRC・programRevisionは維持する。切断・Wi-Fi切替でフラグを解除する。
+     * programRevisionは維持する。切断・Wi-Fi切替でフラグを解除する。
      */
-    private async sendPcList(receipt: BytecodeReceipt, pcs: readonly number[], points: boolean, signal?: AbortSignal): Promise<void> {
+    private async sendPcList(pcs: readonly number[], points: boolean, signal?: AbortSignal): Promise<void> {
         const sorted = [...new Set(pcs)].sort((a, b) => a - b);
         if (sorted.length > (points ? wire.wireLimits.ProgramBundle.points : debugProtocol.maxBreakpoints)
             || sorted.some(pc => !Number.isInteger(pc) || pc < 0 || pc > 65535)) {
@@ -524,7 +513,7 @@ export class PythonDebugTransport {
         const bytes = new Uint8Array(sorted.length * 2);
         const values = new DataView(bytes.buffer);
         sorted.forEach((pc, index) => wire.writePc(values, index * 2, { value: pc }));
-        const begin = wire.encodeDebugListBody({ count: sorted.length, crc: bytecodeCrc32(bytes), imageCrc: receipt.crc32 });
+        const begin = wire.encodeDebugListBody({ count: sorted.length });
         await this.request(base + wire.wireValues.DebugOperation.Begin, this.revision, begin, signal);
         try {
             await forWireChunks(bytes, 8, () => this.check(signal), async (part, offset) => {
@@ -553,13 +542,13 @@ export class PythonDebugTransport {
     async sendBreakpoints(receipt: BytecodeReceipt, pcs: readonly number[], signal?: AbortSignal,
         stepPcs?: readonly number[]): Promise<void> {
         const status = await this.request(wire.wireValues.DebugOperation.Query, 0, undefined, signal);
-        if (status.revision === 0 || status.value !== receipt.crc32 || status.extra !== receipt.byteLength) {
+        if (status.revision !== receipt.revision || status.extra !== receipt.byteLength) {
             throw new Error("保持中のバイトコードとデバッグ対象が一致しません。");
         }
         this.revision = status.revision;
-        await this.sendPcList(receipt, pcs, false, signal);
+        await this.sendPcList(pcs, false, signal);
         if (stepPcs !== undefined) {
-            await this.sendPcList(receipt, stepPcs, true, signal);
+            await this.sendPcList(stepPcs, true, signal);
         }
         await this.monitor(signal);
     }
@@ -711,7 +700,7 @@ export class PythonDebugTransport {
 
     /**
      * SnapshotはPaused中だけ有効。Stop・Start・プログラム置換・接続世代変更で無効化し、
-     * 全チャンク・CRC・構造を検証するまで公開しない。大域・スタック・PC/BP/SPは同じ停止の値。
+     * 全チャンク・構造を検証するまで公開しない。大域・スタック・PC/BP/SPは同じ停止の値。
      * ブレークポイント停止はVMだけを止め、機器出力・補間は維持する。StopとPINGは既存経路を維持する。
      * 再開は現在の到達だけを消費し、ループの次周は同じPCでも停止する。NativePendingの再試行は到達に数えない。
      */
@@ -738,7 +727,7 @@ export class PythonDebugTransport {
             return;
         }
         if (latest.state !== 5 || latest.code !== 0 || latest.stopId !== event.stopId || latest.revision !== event.revision
-            || latest.byteLength !== event.byteLength || latest.crc32 !== event.crc32) {
+            || latest.byteLength !== event.byteLength) {
             throw new Error("取得中に停止情報が変わりました。");
         }
         const snapshot = decodeSnapshot(bytes, event);

@@ -1,5 +1,21 @@
 # ビルドと回帰テスト
 
+## 通信簡略化4-A：冗長検査・再送の削除（2026-11-28）
+
+[段階別計画](diagram/python/rpc-implementation-plan.md)を教材の単純化方針に沿って改訂した後、4-Aの初回改善を実装した。コード・PC一覧・Snapshot・Python RPC登録表の追加CRCと、デバッグの自動再送・直前要求保持を削除した。正本は[wire.proto](../diagram/rpc/wire.proto)と担当ソースのコメントを参照する。変更した通信はブラウザとファームウェアの同時更新が必要。転送手順そのものの生成・共通化、動的指紋の整理、Future等は未完了／未着手。
+
+uroaルートで生成・照合と型・公開ビルド・成果物確認に成功した。
+
+```powershell
+node diagram/rpc/generate.mjs --esp32
+node diagram/rpc/generate.mjs --check --esp32
+npm.cmd run verify
+```
+
+13生成物の照合に成功。WebビルドはVite 39.58秒、92 WebGPU資産を含む成果物確認も成功した。game import混在2件とBinaryenのNode分岐外部化の既存警告は継続。Emscripten 4.0.23で共通VMと生成codecも再ビルドした。配布JS／Wasm／assets.jsonに差分は生じなかった。コマンド・ESP32の結果は[別リポジトリーの記録](../../esp32/docs/build-and-test.md)を参照する。
+
+手書き保守対象はコメント・空行を除く同一範囲で7,232→7,145行（uroa 22行、ESP32 65行減少）。定義・生成器を含む総量は9,520→9,415行。生成化1時点よりは増加しており、転送方式共通化の完了・総量削減目標達成とは扱わない。内訳は計画書へ記録した。テストの作成・実行、ブラウザ・実BLE／Wi-Fi・Upload・実機確認は行っていない。
+
 ## RPC生成化6：旧実装の整理と削減確認（2026-11-28）
 
 [生成化計画](diagram/python/rpc-implementation-plan.md)の生成化6を実施した。生成方向の指定を[共通検査](../diagram/rpc/codec-directions.mjs)へ集約し、未使用のwire／JSON codec・検査・型・配置表を削除した。Telemetryの二重生成、Protocolの旧APIと汎用読書き、手書きの通信enum・重複定義を整理した。仕様は.protoと各ソースコメント、残す手書きと集計は計画書の実施記録を参照する。

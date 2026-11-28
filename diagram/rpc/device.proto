@@ -152,8 +152,7 @@ message Receipt {
     option (uroa.host_type) = "BytecodeReceipt";
     option (uroa.host_import) = "./bytecode-transfer";
     uint32 byte_length = 1;
-    uint32 crc32 = 2;
-    uint32 revision = 3 [(uroa.host_optional) = true];
+    uint32 revision = 3;
 }
 message Deployment {
     option (uroa.host_type) = "BytecodeDeployment";

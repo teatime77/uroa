@@ -1,9 +1,10 @@
 /**
- * Python一括転送version=2の中心契約。バイナリversion=7だけを扱う。形式はpython/bytecode.tsを参照する。
+ * Python一括転送version=3の中心契約。バイナリversion=7だけを扱う。形式はpython/bytecode.tsを参照する。
  * control-connection.tsがキュー・期限・計測、device-connection.tsが所有権・表示・監視、
  * python-block.tsが同一生成のコードとPC一覧、ESP32のbytecode_receiver.cppが検証、main.cppが開始を担当する。
  * フレーム・Bundle・Resultの配置はwire.protoから生成し、分割反復はwire-transfer.tsを共有する。
- * CRC・連番・確定結果の照合・開始順序は本ファイルとESP32の受信側が管理する。
+ * 通信CRCと再送は持たず、連番・位置・確定結果と開始順序を管理する。
+ * Receiptは同じ接続のprogramRevisionと長さを保持し、コードのハッシュは持たない。
  */
 import { forWireChunks } from "./wire-transfer";
 import * as wire from "./device-wire.generated";
@@ -48,13 +49,9 @@ export interface BytecodeReceipt {
      */
     byteLength: number;
     /**
-     * 対応するコードまたは停止データ全体のCRC-32。
-     */
-    crc32: number;
-    /**
      * ESP32が確定したプログラムを識別する世代番号。
      */
-    revision?: number;
+    revision: number;
 }
 
 /** 同一生成のPC一覧と検証後の開始要求。省略時は保持だけを行う。 */
@@ -93,21 +90,6 @@ export interface BytecodeProgress {
     readonly phase: "sending" | "validating" | "complete";
 }
 
-/** CRC-32/ISO-HDLC。初期値と最終XORは0xFFFFFFFF。
- *
- * @remarks
- * CRCはヘッダー・関数表・命令列・文字列表・UTF-8データを含む全体のCRC-32/ISO-HDLC（反転多項式0xEDB88320、初期値・最終XOR=0xFFFFFFFF）。
- */
-export function bytecodeCrc32(bytes: Uint8Array): number {
-    let crc = 0xFFFFFFFF;
-    for (const value of bytes) {
-        crc ^= value;
-        for (let bit = 0; bit < 8; bit++) {
-            crc = (crc >>> 1) ^ ((crc & 1) === 0 ? 0 : 0xEDB88320);
-        }
-    }
-    return (crc ^ 0xFFFFFFFF) >>> 0;
-}
 
 /**
  * 転送上限・version=7ヘッダー・本体型表・文字列領域を検査する。全命令の検証は受信側で行う。
@@ -214,35 +196,17 @@ export function checkBytecodeTransfer(bytes: Uint8Array): void {
 }
 
 /**
- * この関数の契約に従いコード→PC一覧を連続送信し、COMMIT後だけResultを読む。
+ * コードとPC一覧を同じ生成結果から一括転送する。フレームはversion=3、Bundleはversion=2。
+ * 旧版は非対応。配置・操作・結果番号はwire.protoを正本とし、生成codecで読み書きする。
+ * BEGIN/DATA/COMMITは同じ転送IDと単調増加する連番を使い、positionは連続バイト位置とする。
+ * 本体はBundleHeader、コード、偶数位置へのパディング、行PC列、ステップPC列の順。
+ * 下位通信の誤り検出に任せ、CRCと自動再送は持たない。失敗・切断はその転送を終了する。
+ * ESP32は全長と受信位置、コード・全PCの妥当性を確認してから保持する。
+ * 開始フラグがあればPC設定とVM初期化後にStartedを返し、なければReadyを返す。
+ * Resultのrevisionとコード長をReceiptへ渡す。開始受付は実行終了を表さない。
+ * BLEのframe上限はResultから取得し、Wi-Fiは生成した上限を使う。
+ * 取消・停止・切断の扱いは呼出元の所有者が管理する。
  *
- * 全整数little endian。専用Bytecode/Result UUIDは維持し、旧転送version=1は非対応。
- * 共通10バイト: version:u8@0=2、op:u8@1（1 BEGIN/2 DATA/3 COMMIT/4 ABORT）、
- * transferId:u16@2（接続内非0・再利用禁止）、sequence:u16@4（BEGIN=1、以後+1）、position:u32@6。
- * BEGIN14バイト: position=本体長、@10=本体CRC32。DATAはposition=連続offset、@10以降=本体。
- * COMMIT10バイト: position=本体長。ABORT10バイト: position=0。
- * 本体=24バイトヘッダー+コード+偶数長にする0パディング+行PC:u16列+ステップPC:u16列。
- * ヘッダー: magic:u32@0=0x32525055、版:u16@4=1、flags:u16@6（bit0=検証後開始）、
- * byteLength:u32@8、行PC数:u32@12（最大4096）、ステップPC数:u32@16（最大65536）、コードCRC:u32@20。
- * コード最大128KiB。両PC列は重複のない昇順・同一生成の命令先頭。0個も明示する。
- * 本体上限24+128KiB+4096*2+65536*2。CRC-32/ISO-HDLC。
- * BLEは開始前のResult Readで得たmin(合意MTU-3,244)を使い、Write with responseを直列に待つ。
- * Wi-Fiは最大1024バイトを署名付きPOST /bytecodeまたはWS op=bytecodeで送る。
- * 16進化・HMACはrobot-wifi.ts/lib/wifiを参照。カメラは別経路。
- * 要求HMACはsession|counter|path|payload（Readのpayloadは空文字列）。Resultは署名付きHTTP GET
- * /bytecode-resultで読み、session/counter/data（20バイトの16進列）/proofを受け取る。
- * proofはsession|bytecode-result|counter|dataのHMAC。セッション・要求番号・署名を照合して復号する。
- * DATAごとのReadは行わずESP32のmutex付き受信領域へ蓄積し、COMMIT後にloop()が検証する。
- * 各API期限2.5秒、最終Read期限10秒、受信無進捗期限15秒。接続・取消を各操作の前後で検査する。
- * Result20バイト: version:u8@0=2、code:u8@1、transferId:u16@2、maxFrame:u16@4、op:u8@6、
- * state:u8@7（0 idle/1 受信・検証中/2 保持完了/3 error/4 開始成功）、受信長:u32@8、
- * programRevision:u32@12、コードCRC:u32@16。BLEのmaxFrameはRead時に合意MTUから設定する。
- * BLEのResultはloop()が専用コピーへ保持し、onReadだけがGATT値へ設定する。応答コピーとの同時更新を避ける。
- * code=0成功/1形式/2順序/3範囲/4メモリ/5CRC/6コード・PC不正/7期限/8混雑/9開始・取消。
- * 同一転送のエラーを保持し、COMMITの重複で二重開始しない。開始成功も次の転送まで保持する。
- * VMの終了・実行時エラー・Pausedはdebug-protocol.tsのEventで読む。保持はAPI互換性を保証しない。
- * 転送ではABI指紋とnativeId・引数型は照合しない。VM・登録スタブが検査する。Flash保存は行わない。
- * 切断・切替・Stop・取消で未完了転送と開始待ちを破棄し、再接続で自動開始しない。
  * 進捗sentBytesは書込みAPI完了済みコード量（ESP32確認量ではない）。BEGIN直前から計測しコード量/秒をB/sで表示する。
  * PC・ヘッダーの量を除き時間には全送信・最終Read・キュー待ちを含む。250ms間隔、開始・検証待ち・完了は即時通知。
  * 完了速度は固定。切断・失敗・次回転送・切替で初期化し、保存・コピーしない。模擬テストは従来の指定で実行しない。
@@ -254,7 +218,6 @@ export async function uploadBytecode(
 ): Promise<BytecodeReceipt> {
     checkBytecodeTransfer(input);
     const bytes = input.slice();
-    const crc32 = bytecodeCrc32(bytes);
     const list = (pcs: readonly number[], max: number): number[] => {
         const sorted = [...new Set(pcs)].sort((a, b) => a - b);
         if (sorted.length > max || sorted.some(pc => !Number.isInteger(pc) || pc < 0 || pc > 65535)) {
@@ -268,7 +231,7 @@ export async function uploadBytecode(
     const bundle = new Uint8Array(pcOffset + (breakpoints.length + stepPcs.length) * 2);
     const header = new DataView(bundle.buffer);
     wire.writeBundleHeader(header, 0, { signature: wire.wireDefaults.BundleHeader.signature, version: wire.wireDefaults.BundleHeader.version, flags: deployment?.start ? 1 : 0,
-        length: bytes.byteLength, breakpoints: breakpoints.length, points: stepPcs.length, crc: crc32 });
+        length: bytes.byteLength, breakpoints: breakpoints.length, points: stepPcs.length });
     bundle.set(bytes, wire.wireLayouts.BundleHeader.byteLength);
     [...breakpoints, ...stepPcs].forEach((pc, index) => wire.writePc(header, pcOffset + index * wire.wireLayouts.Pc.byteLength, { value: pc }));
     const frameLength = channel.packetLength;
@@ -299,8 +262,7 @@ export async function uploadBytecode(
             bytesPerSecond: elapsedMs > 0 ? sentBytes * 1000 / elapsedMs : 0, phase });
     };
     report(0, "sending", true);
-    const crc = wire.encodeWord32({ value: bytecodeCrc32(bundle) });
-    await send(bytecodeTransfer.begin, bundle.length, crc);
+    await send(bytecodeTransfer.begin, bundle.length);
     const chunkLength = frameLength - bytecodeTransfer.headerLength;
     await forWireChunks(bundle, chunkLength, check, async (chunk, offset) => {
         await send(bytecodeTransfer.data, offset, chunk);
@@ -324,12 +286,11 @@ export async function uploadBytecode(
             }
             const expected = deployment?.start ? bytecodeTransfer.started : bytecodeTransfer.ready;
             if (result.state === expected && result.op === bytecodeTransfer.commit) {
-                if (result.received !== bundle.length || result.revision === 0
-                    || result.crc !== crc32) {
+                if (result.received !== bundle.length || result.revision === 0) {
                     throw new Error("ESP32のPython保持結果が一致しません。");
                 }
                 report(bytes.byteLength, "complete", true);
-                return { byteLength: bytes.byteLength, crc32, revision: result.revision };
+                return { byteLength: bytes.byteLength, revision: result.revision };
             }
         }
         await new Promise<void>(resolve => setTimeout(resolve, 20));
