@@ -6,8 +6,11 @@ import "options.proto";
 // codecは宣言したフィールドを写し、機器ID・LAN制約・署名・世代・資格情報の寿命は通信所有者が検査する。
 // JSONの文字列はnativeではDocumentの寿命内だけ借用し、出力ではStringとしてDocumentへ複写する。
 // JPEGはHTTPの生image/jpeg。JSONやProtobufへの包み直しは行わない。
+// ts_codec/cpp_codecは使用する方向だけを出力する。全固定JSONは静的な応答文字列だけを生成する。
 
 message EndpointFields {
+    option (uroa.ts_codec) = "decode";
+    option (uroa.cpp_codec) = "encode";
     option (uroa.json_codec) = true;
     string id = 1 [(uroa.max_length) = 64];
     string name = 2 [(uroa.max_length) = 64];
@@ -20,29 +23,36 @@ message EndpointFields {
 }
 
 message ProvisionStatus {
+    option (uroa.cpp_codec) = "encode";
     option (uroa.json_codec) = true;
     string state = 1 [(uroa.max_length) = 32];
     string error = 2 [(uroa.max_length) = 256];
 }
 
 message SecretField {
+    option (uroa.cpp_codec) = "encode";
     option (uroa.json_codec) = true;
     string key = 1 [(uroa.max_length) = 64];
 }
 
 message ProvisionQuery {
+    option (uroa.ts_codec) = "encode";
+    option (uroa.cpp_codec) = "decode";
     option (uroa.json_codec) = true;
     string op = 1 [(uroa.max_length) = 16];
     sint32 page = 2 [(uroa.host_optional) = true];
 }
 
 message ProvisionList {
+    option (uroa.ts_codec) = "encode";
     option (uroa.json_codec) = true;
     string op = 1 [(uroa.max_length) = 16, (uroa.json_literal) = "list"];
     uint32 page = 2 [(uroa.bits) = 32];
 }
 
 message ProvisionConfigure {
+    option (uroa.ts_codec) = "encode";
+    option (uroa.cpp_codec) = "decode";
     option (uroa.json_codec) = true;
     string op = 1 [(uroa.max_length) = 16, (uroa.json_literal) = "configure"];
     string ssid = 2 [(uroa.max_length) = 32];
@@ -50,6 +60,7 @@ message ProvisionConfigure {
 }
 
 message WifiNetworkRow {
+    option (uroa.cpp_codec) = "encode";
     option (uroa.json_codec) = true;
     string ssid = 1 [(uroa.max_length) = 32];
     sint32 rssi = 2;
@@ -57,12 +68,16 @@ message WifiNetworkRow {
 }
 
 message HttpClaim {
+    option (uroa.ts_codec) = "encode";
+    option (uroa.cpp_codec) = "decode";
     option (uroa.json_codec) = true;
     string challenge = 1 [(uroa.max_length) = 64];
     string proof = 2 [(uroa.max_length) = 64];
 }
 
 message SocketClaim {
+    option (uroa.ts_codec) = "encode";
+    option (uroa.cpp_codec) = "decode";
     option (uroa.json_codec) = true;
     string op = 1 [(uroa.max_length) = 16, (uroa.json_literal) = "claim"];
     string challenge = 2 [(uroa.max_length) = 64];
@@ -71,12 +86,15 @@ message SocketClaim {
 }
 
 message ReadyFields {
+    option (uroa.cpp_codec) = "encode";
     option (uroa.json_codec) = true;
     string session = 1 [(uroa.max_length) = 32];
     string proof = 2 [(uroa.max_length) = 64];
 }
 
 message SocketCommand {
+    option (uroa.ts_codec) = "encode";
+    option (uroa.cpp_codec) = "decode";
     option (uroa.json_codec) = true;
     string op = 1 [(uroa.max_length) = 32];
     string session = 2 [(uroa.max_length) = 32];
@@ -86,6 +104,8 @@ message SocketCommand {
 }
 
 message ReadReply {
+    option (uroa.ts_codec) = "decode";
+    option (uroa.cpp_codec) = "encode";
     option (uroa.json_codec) = true;
     string session = 1 [(uroa.max_length) = 32];
     string counter = 2 [(uroa.max_length) = 32];
@@ -94,6 +114,7 @@ message ReadReply {
 }
 
 message SignedFields {
+    option (uroa.cpp_codec) = "encode";
     option (uroa.json_codec) = true;
     string session = 1 [(uroa.max_length) = 32];
     string counter = 2 [(uroa.max_length) = 32];
@@ -101,6 +122,8 @@ message SignedFields {
 }
 
 message SocketPacket {
+    option (uroa.ts_codec) = "decode";
+    option (uroa.cpp_codec) = "encode";
     option (uroa.json_codec) = true;
     string data = 1 [(uroa.max_length) = 2048];
     uint32 counter = 2 [(uroa.bits) = 32];
@@ -108,6 +131,7 @@ message SocketPacket {
 }
 
 message EventsReply {
+    option (uroa.ts_codec) = "decode";
     option (uroa.json_codec) = true;
     repeated string packets = 1 [(uroa.max_length) = 17];
     string session = 2 [(uroa.max_length) = 32];
@@ -177,10 +201,12 @@ service Http {
 }
 
 message ChallengeFields {
+    option (uroa.cpp_codec) = "encode";
     option (uroa.json_codec) = true;
     string challenge = 1 [(uroa.max_length) = 64];
 }
 message ListPaging {
+    option (uroa.cpp_codec) = "encode";
     option (uroa.json_codec) = true;
     uint32 pages = 1;
 }

@@ -4,6 +4,7 @@
  * TypeScriptのホスト型は既存の復号済み値と所有参照を保ち、wire_packetだけ固定長codecの対象にする。
  * 未対応の型・属性不足・番号重複は生成前に拒否する。--checkは書き込まず成果物の一致を検査する。
  * codecは各messageのts_codec/cpp_codec方向だけを生成し、未使用の逆方向は出力しない。
+ * 共通の方向検査はcodec-directions.mjs、通常指令と通知の型・配置は別の生成物へ一度だけ出力する。
  * command付きRPCは宣言的な分岐・フィールド参照・倍率・受理条件から通常指令の両側を生成する。
  * 操作ごとのJavaScript実装文字列は持たず、機能状態は生成したサービス型のフックへ委譲する。
  * wire.protoの固定領域・種別付きレコードはwire-generator/records-generator、
@@ -20,6 +21,7 @@ import { fileURLToPath } from "node:url";
 import protobuf from "protobufjs";
 import { generateWire } from "./wire-generator.mjs";
 import { generateJson } from "./json-generator.mjs";
+import { codecDirections } from "./codec-directions.mjs";
 
 /** 生成元と明示的な出力先。作業ディレクトリーには依存しない。 */
 const directory = dirname(fileURLToPath(import.meta.url));
@@ -36,7 +38,8 @@ root.resolvePath = (origin, target) => target.startsWith("google/protobuf/")
     ? require.resolve(`protobufjs/${target}`) : resolveImport(origin, target);
 root.loadSync(resolve(directory, "device.proto"), { alternateCommentMode: true }).resolveAll();
 const schema = root.lookup("uroa.device");
-const messages = schema.nestedArray.filter(item => item instanceof protobuf.Type);
+// extended_codecの型・配置はwire側だけから出力し、同じTelemetry型を二重生成しない。
+const messages = schema.nestedArray.filter(item => item instanceof protobuf.Type && !item.options?.["(uroa.extended_codec)"]);
 const enums = schema.nestedArray.filter(item => item instanceof protobuf.Enum);
 const services = schema.nestedArray.filter(item => item instanceof protobuf.Service);
 
@@ -105,9 +108,9 @@ for (const message of messages) {
     let offset = 0;
     const directions = {};
     for (const language of ["ts", "cpp"]) {
-        const direction = option(message, `${language}_codec`, "");
-        requireCondition(["", "encode", "decode"].includes(direction), `未対応のcodec方向: ${message.fullName}`);
-        directions[language] = direction;
+        const modes = codecDirections(message, language);
+        requireCondition(modes.size <= 1 && !modes.has("write"), `通常指令codecは単方向: ${message.fullName}`);
+        directions[language] = [...modes][0] ?? "";
     }
     const fields = message.fieldsArray.map(field => {
         const bits = option(field, "bits", 32);

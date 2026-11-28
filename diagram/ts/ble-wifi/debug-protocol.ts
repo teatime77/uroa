@@ -14,9 +14,10 @@ import { bytecodeCrc32, type BytecodeReceipt } from "./bytecode-transfer";
  * デバッグ通信の版・上限・結果名と状態番号を共有する定義。
  */
 export const debugProtocol = {
-    version: 1, eventVersion: 2, snapshotVersion: 6, maxBreakpoints: 4096, maxSnapshotLength: 256 * 1024, paused: 5, timeoutMs: 2500,
-    errors: ["成功", "形式不正", "順序不正", "範囲外", "メモリ不足", "CRC不一致", "不正なブレークポイント",
-        "VM実行中または通信混雑", "プログラムまたは停止情報が失効", "受信期限切れ"]
+    version: wire.wireDefaults.DebugHeader.version, eventVersion: wire.wireDefaults.DebugEvent.version,
+    snapshotVersion: wire.wireDefaults.SnapshotHeader.version, maxBreakpoints: wire.wireLimits.ProgramBundle.breakpoints,
+    maxSnapshotLength: 256 * 1024, paused: 5, timeoutMs: 2500,
+    errors: wire.wireMessages.DebugCode
 } as const;
 
 /**
@@ -26,7 +27,7 @@ export type DebugAction = "continue" | "over" | "in" | "out";
 /**
  * 再開・3種のステップ操作をControlの操作番号10〜13へ対応付ける表。
  */
-const debugActions: Record<DebugAction, number> = { continue: 10, over: 11, in: 12, out: 13 };
+const debugActions: Record<DebugAction, number> = { continue: wire.wireValues.DebugOperation.Continue, over: wire.wireValues.DebugOperation.Over, in: wire.wireValues.DebugOperation.In, out: wire.wireValues.DebugOperation.Out };
 
 /**
  * 通信経路から独立した要求・ACK・停止Event・選択Dataの窓口。
@@ -208,7 +209,7 @@ type RunTransport = <T>(operation: () => Promise<T>) => Promise<T>;
  */
 function parseEvent(view: DataView): DebugEvent {
     const packet = wire.readDebugEvent(view);
-    if (view.byteLength !== 20 || packet.version !== debugProtocol.eventVersion || packet.state > 5 || packet.code > 9) {
+    if (view.byteLength !== wire.wireLayouts.DebugEvent.byteLength || packet.version !== debugProtocol.eventVersion || packet.state > 5 || packet.code > wire.wireValues.DebugCode.Timeout) {
         throw new Error("デバッグ停止通知の形式が不正です。");
     }
     const state = packet.state;
@@ -255,7 +256,11 @@ function parseEvent(view: DataView): DebugEvent {
  * @throws {Error} 版・タグ・型・範囲・CRCが不正な場合。
  */
 function decodeSnapshot(bytes: Uint8Array, event: DebugEvent): DebugSnapshot {
-    if (bytes.length < 28 || bytes.length !== event.byteLength || bytecodeCrc32(bytes) !== event.crc32) {
+    const headerLength = wire.wireLayouts.SnapshotHeader.byteLength;
+    const slotLength = wire.wireLayouts.SnapshotValue.byteLength;
+    const stringHeaderLength = wire.wireLayouts.StringHeader.byteLength;
+    const countLength = wire.wireLayouts.Word32.byteLength;
+    if (bytes.length < headerLength + countLength || bytes.length !== event.byteLength || bytecodeCrc32(bytes) !== event.crc32) {
         throw new Error("デバッグ停止データのCRCが一致しません。");
     }
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -265,11 +270,11 @@ function decodeSnapshot(bytes: Uint8Array, event: DebugEvent): DebugSnapshot {
     const sp = header.sp;
     const globals = header.globals;
     const stack = header.stack;
-    const valuesEnd = 24 + 8 * (globals + stack);
+    const valuesEnd = headerLength + slotLength * (globals + stack);
     const reason = header.reason;
-    if (header.version !== debugProtocol.snapshotVersion || (reason !== 1 && reason !== 2) || header.slotBytes !== 8
+    if (header.version !== debugProtocol.snapshotVersion || (reason !== 1 && reason !== 2) || header.slotBytes !== slotLength
         || pc > 65535 || globals > 1024 || sp > 1024 || stack !== sp || bp > sp
-        || bytes.length < valuesEnd + 4) {
+        || bytes.length < valuesEnd + countLength) {
         throw new Error("デバッグ停止データのヘッダーが不正です。");
     }
     /**
@@ -299,17 +304,17 @@ function decodeSnapshot(bytes: Uint8Array, event: DebugEvent): DebugSnapshot {
     };
     const values: DebugValue[] = [];
     for (let index = 0; index < globals + stack; index++) {
-        values.push(readValue(24 + index * 8, index >= globals));
+        values.push(readValue(headerLength + index * slotLength, index >= globals));
     }
     const strings = new Map<number, string>();
     const count = wire.readWord32(view, valuesEnd).value;
-    if (count > Math.floor((bytes.length - valuesEnd - 4) / 8)) {
+    if (count > Math.floor((bytes.length - valuesEnd - countLength) / stringHeaderLength)) {
         throw new Error("停止データの文字列数が不正です。");
     }
-    let offset = valuesEnd + 4;
+    let offset = valuesEnd + countLength;
     const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
     for (let index = 0; index < count; index++) {
-        if (offset + 8 > bytes.length) {
+        if (offset + stringHeaderLength > bytes.length) {
             throw new Error("停止データの文字列IDが不正です。");
         }
         const record = wire.readStringHeader(view, offset);
@@ -318,7 +323,7 @@ function decodeSnapshot(bytes: Uint8Array, event: DebugEvent): DebugSnapshot {
             throw new Error("停止データの文字列IDが重複しています。");
         }
         const length = record.length;
-        offset += 8;
+        offset += stringHeaderLength;
         if (length > bytes.length - offset) {
             throw new Error("停止データの文字列長が不正です。");
         }
@@ -456,7 +461,7 @@ export class PythonDebugTransport {
         const task = this.tail.catch(() => {}).then(async () => {
             this.check(signal);
             const id = this.nextRequestId();
-            const packet = wire.encodeDebugHeader({ version: 1, op, request: id, revision }, body);
+            const packet = wire.encodeDebugHeader({ version: debugProtocol.version, op, request: id, revision }, body);
             const write = () => {
                 this.check(signal);
                 return this.channel.writeControl(packet);
@@ -469,7 +474,7 @@ export class PythonDebugTransport {
                 const reply = await this.run(() => this.channel.readResult());
                 this.check(signal);
                 const result = wire.readDebugResult(reply);
-                if (reply.byteLength !== 20 || result.version !== 1 || result.state > 5
+                if (reply.byteLength !== wire.wireLayouts.DebugResult.byteLength || result.version !== debugProtocol.version || result.state > 5
                     || result.reserved !== 0) {
                     throw new Error("デバッグ受付結果の形式が不正です。");
                 }
@@ -511,26 +516,26 @@ export class PythonDebugTransport {
      */
     private async sendPcList(receipt: BytecodeReceipt, pcs: readonly number[], points: boolean, signal?: AbortSignal): Promise<void> {
         const sorted = [...new Set(pcs)].sort((a, b) => a - b);
-        if (sorted.length > (points ? 65536 : debugProtocol.maxBreakpoints)
+        if (sorted.length > (points ? wire.wireLimits.ProgramBundle.points : debugProtocol.maxBreakpoints)
             || sorted.some(pc => !Number.isInteger(pc) || pc < 0 || pc > 65535)) {
             throw new RangeError("デバッグ用PC一覧の範囲または個数が不正です。");
         }
-        const base = points ? 6 : 0;
+        const base = points ? wire.wireValues.DebugOperation.PointsBegin - wire.wireValues.DebugOperation.Begin : 0;
         const bytes = new Uint8Array(sorted.length * 2);
         const values = new DataView(bytes.buffer);
         sorted.forEach((pc, index) => wire.writePc(values, index * 2, { value: pc }));
         const begin = wire.encodeDebugListBody({ count: sorted.length, crc: bytecodeCrc32(bytes), imageCrc: receipt.crc32 });
-        await this.request(base + 1, this.revision, begin, signal);
+        await this.request(base + wire.wireValues.DebugOperation.Begin, this.revision, begin, signal);
         try {
             await forWireChunks(bytes, 8, () => this.check(signal), async (part, offset) => {
                 const index = offset / wire.wireLayouts.Pc.byteLength;
                 const body = wire.encodeWord32({ value: index }, part);
-                const ack = await this.request(base + 2, this.revision, body, signal);
+                const ack = await this.request(base + wire.wireValues.DebugOperation.Data, this.revision, body, signal);
                 if (ack.value !== index + part.length / 2) {
                     throw new Error("ブレークポイントの受付件数が不正です。");
                 }
             });
-            const ack = await this.request(base + 3, this.revision, undefined, signal);
+            const ack = await this.request(base + wire.wireValues.DebugOperation.Commit, this.revision, undefined, signal);
             if (ack.value !== sorted.length) {
                 throw new Error("ブレークポイントの確定件数が不正です。");
             }
@@ -538,7 +543,7 @@ export class PythonDebugTransport {
         catch (error) {
             // 実行前の部分一覧を残さない。切断時はデバイスの世代変更で破棄される。
             if (!this.disposed) {
-                await this.request(6, this.revision).catch(() => undefined);
+                await this.request(wire.wireValues.DebugOperation.Clear, this.revision).catch(() => undefined);
             }
             throw error;
         }
@@ -547,7 +552,7 @@ export class PythonDebugTransport {
     /** 元イメージと照合し、ブレークポイントと任意のステップ表を確定してから自動受信を開始する。 */
     async sendBreakpoints(receipt: BytecodeReceipt, pcs: readonly number[], signal?: AbortSignal,
         stepPcs?: readonly number[]): Promise<void> {
-        const status = await this.request(4, 0, undefined, signal);
+        const status = await this.request(wire.wireValues.DebugOperation.Query, 0, undefined, signal);
         if (status.revision === 0 || status.value !== receipt.crc32 || status.extra !== receipt.byteLength) {
             throw new Error("保持中のバイトコードとデバッグ対象が一致しません。");
         }
@@ -718,7 +723,7 @@ export class PythonDebugTransport {
                 return;
             }
             const body = wire.encodeDebugChunkBody({ stopId: event.stopId, offset });
-            const reply = await this.request(5, event.revision, body, undefined, true);
+            const reply = await this.request(wire.wireValues.DebugOperation.Chunk, event.revision, body, undefined, true);
             const expected = Math.min(20, bytes.length - offset);
             if (reply.value !== offset || reply.extra !== expected || reply.data?.length !== expected) {
                 throw new Error("停止データのチャンク位置または長さが不正です。");

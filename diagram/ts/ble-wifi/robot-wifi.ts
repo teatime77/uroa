@@ -165,11 +165,11 @@ export class BLEWifiSetup {
             let bytes = encoder.encode(JSON.stringify(data));
             if (bytes.length > 380) throw new Error("Wi-Fi設定が長すぎます。");
             try {
-                await deadline(this.tx.writeValueWithResponse(wire.encodeProvisionFrame({ op: 0 })), signal, 90000);
+                await deadline(this.tx.writeValueWithResponse(wire.encodeProvisionFrame({ op: wire.wireValues.ProvisionOperation.Reset })), signal, 90000);
                 await forWireChunks(bytes, 19, () => signal.throwIfAborted(), async chunk => {
-                    await deadline(this.tx.writeValueWithResponse(wire.encodeProvisionFrame({ op: 1 }, chunk)), signal);
+                    await deadline(this.tx.writeValueWithResponse(wire.encodeProvisionFrame({ op: wire.wireValues.ProvisionOperation.Append }, chunk)), signal);
                 });
-                await deadline(this.tx.writeValueWithResponse(wire.encodeProvisionFrame({ op: 2 })), signal);
+                await deadline(this.tx.writeValueWithResponse(wire.encodeProvisionFrame({ op: wire.wireValues.ProvisionOperation.Commit })), signal);
                 const value = await deadline(this.rx.readValue(), signal);
                 const reply = JSON.parse(decoder.decode(value));
                 if (typeof reply.error === "string" && reply.error) throw new Error("Wi-Fi設定に失敗しました。入力または機器の接続状態を確認してください。");

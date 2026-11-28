@@ -1,4 +1,5 @@
 /** JSONの実フィールドとHTTP/WSの窓口を生成する。署名・資格情報・接続状態は所有しない。 */
+import { codecDirections } from "./codec-directions.mjs";
 export function generateJson(root) {
     const space = root.lookup("uroa.network");
     const option = (item, name) => item.options?.[`(uroa.${name})`];
@@ -15,15 +16,23 @@ export function generateJson(root) {
     const cpp = ["/**", " * @file uroa_json.generated.cpp", " * @brief JSONの読み書きと既存Wi-Fi窓口への配送。手動編集しない。", " */", '#include "uroa_json.generated.h"', '#include "uroa_wifi.h"', "#include <memory>", "#include <new>", "namespace uroa {", "    namespace jsonwire {"];
     for (const type of messages) {
         const fields = type.fieldsArray;
-        // 全フィールドが固定値なら、メモリー確保不要の応答も定義から作る。
-        const literals = fields.map(field => literal(field) ?? option(field, "json_bool_literal"));
+        const tsModes = codecDirections(type, "ts");
+        const cppModes = codecDirections(type, "cpp");
+        if (tsModes.has("write")) {
+            throw new Error(`JSONはencode/decodeだけを指定する: ${type.fullName}`);
+        }
+        const literals = fields.map(field => literal(field));
+        // 全フィールド固定の応答は、codecを作らず静的なJSON文字列だけを生成する。
         if (literals.every(value => value !== undefined)) {
             const body = JSON.stringify(Object.fromEntries(fields.map((field, index) => [field.name, literals[index]])));
             h.push(`        extern const char ${type.name}Json[]; ///< 宣言した固定JSON。`);
             cpp.push(`        const char ${type.name}Json[] = ${JSON.stringify(body)};`);
         }
-        ts.push(`export interface Json${type.name} {\n${fields.map(field => `    ${field.name}${option(field, "host_optional") ? "?" : ""}: ${literal(field) !== undefined ? JSON.stringify(literal(field)) : scalarType(field)};`).join("\n")}\n}`,
-            `/** フィールドを借用する。意味・型の厳密検査は従来の機器/署名の検査へ委譲する。 */
+        if (tsModes.size) {
+            ts.push(`export interface Json${type.name} {\n${fields.map(field => `    ${field.name}${option(field, "host_optional") ? "?" : ""}: ${literal(field) !== undefined ? JSON.stringify(literal(field)) : scalarType(field)};`).join("\n")}\n}`);
+        }
+        if (tsModes.has("decode")) {
+            ts.push(`/** フィールドを借用する。意味・型の厳密検査は従来の機器/署名の検査へ委譲する。 */
 export function read${type.name}(input: unknown): Json${type.name} {
     if (typeof input !== "object" || input === null) {
         throw new Error("JSON応答が不正です。");
@@ -32,22 +41,29 @@ export function read${type.name}(input: unknown): Json${type.name} {
     return {
 ${fields.map(field => `        ${field.name}: value.${field.name} as ${literal(field) !== undefined ? JSON.stringify(literal(field)) : scalarType(field)},`).join("\n")}
     };
-}`,
-            `/** JSON.stringifyへ渡す宣言順のフィールドを作る。資格情報を保持・記録しない。 */
+}`);
+        }
+        if (tsModes.has("encode")) {
+            ts.push(`/** JSON.stringifyへ渡す宣言順のフィールドを作る。資格情報を保持・記録しない。 */
 export function make${type.name}(value: ${fields.every(field => literal(field) === undefined) ? `Json${type.name}` : `Omit<Json${type.name}, ${fields.filter(field => literal(field) !== undefined).map(field => JSON.stringify(field.name)).join(" | ")}>`}): Json${type.name} {
     return {
 ${fields.map(field => `        ${field.name}: ${literal(field) === undefined ? `value.${field.name}` : JSON.stringify(literal(field))},`).join("\n")}
     };
 }`);
-        h.push("        /**", `         * @brief ${type.name}のJSON値。文字列と配列はDocumentを借用する。`, "         */", `        struct ${type.name} {`,
-            ...fields.map(field => `            ${nativeType(field)}${field.type === "string" && !field.repeated ? "" : " "}${field.name}; ///< JSONの値。`), "        };",
-            "        /**", "         * @brief Document内の値を借用して読む。", "         * @param input 解析済みJSON。", "         * @return 借用した値。寿命を越えて保存しない。", "         */", `        ${type.name} read${type.name}(JsonVariantConst input);`,
-            "        /**", "         * @brief 宣言順のJSONフィールドを書く。", "         * @param out 出力オブジェクト。", ...fields.filter(field => literal(field) === undefined).map(field => `         * @param ${field.name} ${field.name}の値。`), "         */",
-            `        void write${type.name}(JsonObject out${fields.filter(field => literal(field) === undefined).map(field => `, ${nativeArg(field)}`).join("")});`);
-        cpp.push(`        ${type.name} read${type.name}(JsonVariantConst input) {`, `            ${type.name} value{};`,
-            ...fields.map(field => `            value.${field.name} = ${field.repeated ? `input["${field.name}"].as<JsonArrayConst>()` : `input["${field.name}"] | ${field.type === "string" ? '""' : field.type === "bool" ? "false" : `${nativeType(field)}(0)`}`};`), "            return value;", "        }",
-            `        void write${type.name}(JsonObject out${fields.filter(field => literal(field) === undefined).map(field => `, ${nativeArg(field)}`).join("")}) {`,
-            ...fields.map(field => `            out["${field.name}"] = ${literal(field) === undefined ? field.name : JSON.stringify(literal(field))};`), "        }");
+        }
+        if (cppModes.has("decode")) {
+            h.push("        /**", `         * @brief ${type.name}のJSON値。文字列と配列はDocumentを借用する。`, "         */", `        struct ${type.name} {`,
+                ...fields.map(field => `            ${nativeType(field)}${field.type === "string" && !field.repeated ? "" : " "}${field.name}; ///< JSONの値。`), "        };",
+                "        /**", "         * @brief Document内の値を借用して読む。", "         * @param input 解析済みJSON。", "         * @return 借用した値。寿命を越えて保存しない。", "         */", `        ${type.name} read${type.name}(JsonVariantConst input);`);
+            cpp.push(`        ${type.name} read${type.name}(JsonVariantConst input) {`, `            ${type.name} value{};`,
+                ...fields.map(field => `            value.${field.name} = ${field.repeated ? `input["${field.name}"].as<JsonArrayConst>()` : `input["${field.name}"] | ${field.type === "string" ? '""' : field.type === "bool" ? "false" : `${nativeType(field)}(0)`}`};`), "            return value;", "        }");
+        }
+        if (cppModes.has("encode")) {
+            h.push("        /**", "         * @brief 宣言順のJSONフィールドを書く。", "         * @param out 出力オブジェクト。", ...fields.filter(field => literal(field) === undefined).map(field => `         * @param ${field.name} ${field.name}の値。`), "         */",
+                `        void write${type.name}(JsonObject out${fields.filter(field => literal(field) === undefined).map(field => `, ${nativeArg(field)}`).join("")});`);
+            cpp.push(`        void write${type.name}(JsonObject out${fields.filter(field => literal(field) === undefined).map(field => `, ${nativeArg(field)}`).join("")}) {`,
+                ...fields.map(field => `            out["${field.name}"] = ${literal(field) === undefined ? field.name : JSON.stringify(literal(field))};`), "        }");
+        }
     }
     const provision = space.lookupEnum("ProvisionOperation");
     const operations = Object.entries(provision.values).map(([name, value]) => ({ name, value, text: option({ options: provision.valuesOptions?.[name] }, "json_name") }));

@@ -5,7 +5,8 @@
  * 経路別通信はBLEControlTransportとRobotWifi、共通の待ち列とACK照合はControlConnectionへ委譲する。
  * 通常StatusはControlConnectionが生成codecで復号・検査した値を使い、生バイトの再解釈を行わない。
  */
-import { readTransferResult } from "./device-wire.generated";
+import { readTransferResult, wireLayouts, wireDefaults } from "./device-wire.generated";
+import { makeProvisionQuery, provisionOps } from "./device-json.generated";
 import { gattUuids as BLE_UUID } from "./device-wire.generated";
 import { Vec2 } from "@i18n";
 import { DeviceType, FunctionBlock, registerFunctionBlock } from "../block";
@@ -257,7 +258,7 @@ export class DeviceConnection {
         "wifi.info": options => this.requireWifiSetup().info(rpcSignal(options)),
         "wifi.scan": async options => ({ networks: await this.requireWifiSetup().scan(rpcSignal(options)) }),
         "wifi.configure": (request, options) => this.requireWifiSetup().configure(request.ssid, request.password, rpcSignal(options)),
-        "wifi.forget": options => this.requireWifiSetup().request({ op: "forget" }, rpcSignal(options)),
+        "wifi.forget": options => this.requireWifiSetup().request(makeProvisionQuery({ op: provisionOps.forget }), rpcSignal(options)),
         "wifi.connect": (target, options) => this.connectWifi(target, rpcSignal(options)),
         "camera.capture": options => this.captureImage(rpcSignal(options)),
     }, {
@@ -645,11 +646,11 @@ export class DeviceConnection {
                     check();
                     const capability = await result.readValue();
                     check();
-                    if (capability.byteLength !== 20) {
+                    if (capability.byteLength !== wireLayouts.TransferResult.byteLength) {
                         throw new Error("コード転送対応のファームウェアへ更新してください。");
                     }
                     const transfer = readTransferResult(capability);
-                    if (transfer.version !== 2) {
+                    if (transfer.version !== wireDefaults.TransferHeader.version) {
                         throw new Error("一括転送対応のファームウェアへ更新してください。");
                     }
                     const packetLength = transfer.frame;

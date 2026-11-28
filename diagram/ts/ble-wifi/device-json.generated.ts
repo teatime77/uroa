@@ -33,82 +33,9 @@ export function readEndpointFields(input: unknown): JsonEndpointFields {
     };
 }
 
-/** JSON.stringifyへ渡す宣言順のフィールドを作る。資格情報を保持・記録しない。 */
-export function makeEndpointFields(value: JsonEndpointFields): JsonEndpointFields {
-    return {
-        id: value.id,
-        name: value.name,
-        host: value.host,
-        ip: value.ip,
-        port: value.port,
-        wsPort: value.wsPort,
-        cameraPort: value.cameraPort,
-        camera: value.camera,
-    };
-}
-
-export interface JsonProvisionStatus {
-    state: string;
-    error: string;
-}
-
-/** フィールドを借用する。意味・型の厳密検査は従来の機器/署名の検査へ委譲する。 */
-export function readProvisionStatus(input: unknown): JsonProvisionStatus {
-    if (typeof input !== "object" || input === null) {
-        throw new Error("JSON応答が不正です。");
-    }
-    const value = input as Record<string, unknown>;
-    return {
-        state: value.state as string,
-        error: value.error as string,
-    };
-}
-
-/** JSON.stringifyへ渡す宣言順のフィールドを作る。資格情報を保持・記録しない。 */
-export function makeProvisionStatus(value: JsonProvisionStatus): JsonProvisionStatus {
-    return {
-        state: value.state,
-        error: value.error,
-    };
-}
-
-export interface JsonSecretField {
-    key: string;
-}
-
-/** フィールドを借用する。意味・型の厳密検査は従来の機器/署名の検査へ委譲する。 */
-export function readSecretField(input: unknown): JsonSecretField {
-    if (typeof input !== "object" || input === null) {
-        throw new Error("JSON応答が不正です。");
-    }
-    const value = input as Record<string, unknown>;
-    return {
-        key: value.key as string,
-    };
-}
-
-/** JSON.stringifyへ渡す宣言順のフィールドを作る。資格情報を保持・記録しない。 */
-export function makeSecretField(value: JsonSecretField): JsonSecretField {
-    return {
-        key: value.key,
-    };
-}
-
 export interface JsonProvisionQuery {
     op: string;
     page?: number;
-}
-
-/** フィールドを借用する。意味・型の厳密検査は従来の機器/署名の検査へ委譲する。 */
-export function readProvisionQuery(input: unknown): JsonProvisionQuery {
-    if (typeof input !== "object" || input === null) {
-        throw new Error("JSON応答が不正です。");
-    }
-    const value = input as Record<string, unknown>;
-    return {
-        op: value.op as string,
-        page: value.page as number,
-    };
 }
 
 /** JSON.stringifyへ渡す宣言順のフィールドを作る。資格情報を保持・記録しない。 */
@@ -122,18 +49,6 @@ export function makeProvisionQuery(value: JsonProvisionQuery): JsonProvisionQuer
 export interface JsonProvisionList {
     op: "list";
     page: number;
-}
-
-/** フィールドを借用する。意味・型の厳密検査は従来の機器/署名の検査へ委譲する。 */
-export function readProvisionList(input: unknown): JsonProvisionList {
-    if (typeof input !== "object" || input === null) {
-        throw new Error("JSON応答が不正です。");
-    }
-    const value = input as Record<string, unknown>;
-    return {
-        op: value.op as "list",
-        page: value.page as number,
-    };
 }
 
 /** JSON.stringifyへ渡す宣言順のフィールドを作る。資格情報を保持・記録しない。 */
@@ -150,19 +65,6 @@ export interface JsonProvisionConfigure {
     password: string;
 }
 
-/** フィールドを借用する。意味・型の厳密検査は従来の機器/署名の検査へ委譲する。 */
-export function readProvisionConfigure(input: unknown): JsonProvisionConfigure {
-    if (typeof input !== "object" || input === null) {
-        throw new Error("JSON応答が不正です。");
-    }
-    const value = input as Record<string, unknown>;
-    return {
-        op: value.op as "configure",
-        ssid: value.ssid as string,
-        password: value.password as string,
-    };
-}
-
 /** JSON.stringifyへ渡す宣言順のフィールドを作る。資格情報を保持・記録しない。 */
 export function makeProvisionConfigure(value: Omit<JsonProvisionConfigure, "op">): JsonProvisionConfigure {
     return {
@@ -172,49 +74,9 @@ export function makeProvisionConfigure(value: Omit<JsonProvisionConfigure, "op">
     };
 }
 
-export interface JsonWifiNetworkRow {
-    ssid: string;
-    rssi: number;
-    open: boolean;
-}
-
-/** フィールドを借用する。意味・型の厳密検査は従来の機器/署名の検査へ委譲する。 */
-export function readWifiNetworkRow(input: unknown): JsonWifiNetworkRow {
-    if (typeof input !== "object" || input === null) {
-        throw new Error("JSON応答が不正です。");
-    }
-    const value = input as Record<string, unknown>;
-    return {
-        ssid: value.ssid as string,
-        rssi: value.rssi as number,
-        open: value.open as boolean,
-    };
-}
-
-/** JSON.stringifyへ渡す宣言順のフィールドを作る。資格情報を保持・記録しない。 */
-export function makeWifiNetworkRow(value: JsonWifiNetworkRow): JsonWifiNetworkRow {
-    return {
-        ssid: value.ssid,
-        rssi: value.rssi,
-        open: value.open,
-    };
-}
-
 export interface JsonHttpClaim {
     challenge: string;
     proof: string;
-}
-
-/** フィールドを借用する。意味・型の厳密検査は従来の機器/署名の検査へ委譲する。 */
-export function readHttpClaim(input: unknown): JsonHttpClaim {
-    if (typeof input !== "object" || input === null) {
-        throw new Error("JSON応答が不正です。");
-    }
-    const value = input as Record<string, unknown>;
-    return {
-        challenge: value.challenge as string,
-        proof: value.proof as string,
-    };
 }
 
 /** JSON.stringifyへ渡す宣言順のフィールドを作る。資格情報を保持・記録しない。 */
@@ -232,20 +94,6 @@ export interface JsonSocketClaim {
     origin: string;
 }
 
-/** フィールドを借用する。意味・型の厳密検査は従来の機器/署名の検査へ委譲する。 */
-export function readSocketClaim(input: unknown): JsonSocketClaim {
-    if (typeof input !== "object" || input === null) {
-        throw new Error("JSON応答が不正です。");
-    }
-    const value = input as Record<string, unknown>;
-    return {
-        op: value.op as "claim",
-        challenge: value.challenge as string,
-        proof: value.proof as string,
-        origin: value.origin as string,
-    };
-}
-
 /** JSON.stringifyへ渡す宣言順のフィールドを作る。資格情報を保持・記録しない。 */
 export function makeSocketClaim(value: Omit<JsonSocketClaim, "op">): JsonSocketClaim {
     return {
@@ -256,52 +104,12 @@ export function makeSocketClaim(value: Omit<JsonSocketClaim, "op">): JsonSocketC
     };
 }
 
-export interface JsonReadyFields {
-    session: string;
-    proof: string;
-}
-
-/** フィールドを借用する。意味・型の厳密検査は従来の機器/署名の検査へ委譲する。 */
-export function readReadyFields(input: unknown): JsonReadyFields {
-    if (typeof input !== "object" || input === null) {
-        throw new Error("JSON応答が不正です。");
-    }
-    const value = input as Record<string, unknown>;
-    return {
-        session: value.session as string,
-        proof: value.proof as string,
-    };
-}
-
-/** JSON.stringifyへ渡す宣言順のフィールドを作る。資格情報を保持・記録しない。 */
-export function makeReadyFields(value: JsonReadyFields): JsonReadyFields {
-    return {
-        session: value.session,
-        proof: value.proof,
-    };
-}
-
 export interface JsonSocketCommand {
     op: string;
     session: string;
     counter: number;
     data: string;
     mac: string;
-}
-
-/** フィールドを借用する。意味・型の厳密検査は従来の機器/署名の検査へ委譲する。 */
-export function readSocketCommand(input: unknown): JsonSocketCommand {
-    if (typeof input !== "object" || input === null) {
-        throw new Error("JSON応答が不正です。");
-    }
-    const value = input as Record<string, unknown>;
-    return {
-        op: value.op as string,
-        session: value.session as string,
-        counter: value.counter as number,
-        data: value.data as string,
-        mac: value.mac as string,
-    };
 }
 
 /** JSON.stringifyへ渡す宣言順のフィールドを作る。資格情報を保持・記録しない。 */
@@ -336,44 +144,6 @@ export function readReadReply(input: unknown): JsonReadReply {
     };
 }
 
-/** JSON.stringifyへ渡す宣言順のフィールドを作る。資格情報を保持・記録しない。 */
-export function makeReadReply(value: JsonReadReply): JsonReadReply {
-    return {
-        session: value.session,
-        counter: value.counter,
-        data: value.data,
-        proof: value.proof,
-    };
-}
-
-export interface JsonSignedFields {
-    session: string;
-    counter: string;
-    proof: string;
-}
-
-/** フィールドを借用する。意味・型の厳密検査は従来の機器/署名の検査へ委譲する。 */
-export function readSignedFields(input: unknown): JsonSignedFields {
-    if (typeof input !== "object" || input === null) {
-        throw new Error("JSON応答が不正です。");
-    }
-    const value = input as Record<string, unknown>;
-    return {
-        session: value.session as string,
-        counter: value.counter as string,
-        proof: value.proof as string,
-    };
-}
-
-/** JSON.stringifyへ渡す宣言順のフィールドを作る。資格情報を保持・記録しない。 */
-export function makeSignedFields(value: JsonSignedFields): JsonSignedFields {
-    return {
-        session: value.session,
-        counter: value.counter,
-        proof: value.proof,
-    };
-}
-
 export interface JsonSocketPacket {
     data: string;
     counter: number;
@@ -390,15 +160,6 @@ export function readSocketPacket(input: unknown): JsonSocketPacket {
         data: value.data as string,
         counter: value.counter as number,
         proof: value.proof as string,
-    };
-}
-
-/** JSON.stringifyへ渡す宣言順のフィールドを作る。資格情報を保持・記録しない。 */
-export function makeSocketPacket(value: JsonSocketPacket): JsonSocketPacket {
-    return {
-        data: value.data,
-        counter: value.counter,
-        proof: value.proof,
     };
 }
 
@@ -420,104 +181,6 @@ export function readEventsReply(input: unknown): JsonEventsReply {
         session: value.session as string,
         counter: value.counter as string,
         proof: value.proof as string,
-    };
-}
-
-/** JSON.stringifyへ渡す宣言順のフィールドを作る。資格情報を保持・記録しない。 */
-export function makeEventsReply(value: JsonEventsReply): JsonEventsReply {
-    return {
-        packets: value.packets,
-        session: value.session,
-        counter: value.counter,
-        proof: value.proof,
-    };
-}
-
-export interface JsonAccepted {
-    accepted: true;
-}
-
-/** フィールドを借用する。意味・型の厳密検査は従来の機器/署名の検査へ委譲する。 */
-export function readAccepted(input: unknown): JsonAccepted {
-    if (typeof input !== "object" || input === null) {
-        throw new Error("JSON応答が不正です。");
-    }
-    const value = input as Record<string, unknown>;
-    return {
-        accepted: value.accepted as true,
-    };
-}
-
-/** JSON.stringifyへ渡す宣言順のフィールドを作る。資格情報を保持・記録しない。 */
-export function makeAccepted(value: Omit<JsonAccepted, "accepted">): JsonAccepted {
-    return {
-        accepted: true,
-    };
-}
-
-export interface JsonRawBytes {
-    data: string;
-}
-
-/** フィールドを借用する。意味・型の厳密検査は従来の機器/署名の検査へ委譲する。 */
-export function readRawBytes(input: unknown): JsonRawBytes {
-    if (typeof input !== "object" || input === null) {
-        throw new Error("JSON応答が不正です。");
-    }
-    const value = input as Record<string, unknown>;
-    return {
-        data: value.data as string,
-    };
-}
-
-/** JSON.stringifyへ渡す宣言順のフィールドを作る。資格情報を保持・記録しない。 */
-export function makeRawBytes(value: JsonRawBytes): JsonRawBytes {
-    return {
-        data: value.data,
-    };
-}
-
-export interface JsonChallengeFields {
-    challenge: string;
-}
-
-/** フィールドを借用する。意味・型の厳密検査は従来の機器/署名の検査へ委譲する。 */
-export function readChallengeFields(input: unknown): JsonChallengeFields {
-    if (typeof input !== "object" || input === null) {
-        throw new Error("JSON応答が不正です。");
-    }
-    const value = input as Record<string, unknown>;
-    return {
-        challenge: value.challenge as string,
-    };
-}
-
-/** JSON.stringifyへ渡す宣言順のフィールドを作る。資格情報を保持・記録しない。 */
-export function makeChallengeFields(value: JsonChallengeFields): JsonChallengeFields {
-    return {
-        challenge: value.challenge,
-    };
-}
-
-export interface JsonListPaging {
-    pages: number;
-}
-
-/** フィールドを借用する。意味・型の厳密検査は従来の機器/署名の検査へ委譲する。 */
-export function readListPaging(input: unknown): JsonListPaging {
-    if (typeof input !== "object" || input === null) {
-        throw new Error("JSON応答が不正です。");
-    }
-    const value = input as Record<string, unknown>;
-    return {
-        pages: value.pages as number,
-    };
-}
-
-/** JSON.stringifyへ渡す宣言順のフィールドを作る。資格情報を保持・記録しない。 */
-export function makeListPaging(value: JsonListPaging): JsonListPaging {
-    return {
-        pages: value.pages,
     };
 }
 

@@ -2,13 +2,18 @@
  * 固定ヘッダー・値レコードを.protoの宣言順から生成する。
  * 部分領域への読み書きと固定bytesの借用を扱い、状態・所有権・転送の手順を持たない。
  * C++は未整列アクセス・動的確保を使わず、呼出元が検査した領域だけを読む。
+ * ts_codec/cpp_codecで必要な方向だけを出力し、encode専用TSの中間writerは非公開とする。
  */
 import { generateRecords } from "./records-generator.mjs";
+import { codecDirections } from "./codec-directions.mjs";
 export function generateWire(root) {
     const option = (item, name, fallback) => item.options?.[`(uroa.${name})`] ?? fallback;
     const types = [root.lookup("uroa.wire"), root.lookup("uroa.device")].flatMap(space => space.nestedArray)
         .filter(type => option(type, "extended_codec", false));
     const layouts = {};
+    const modes = Object.fromEntries(types.map(type => [type.name, {
+        ts: codecDirections(type, "ts"), cpp: codecDirections(type, "cpp"),
+    }]));
     for (const type of types) {
         let offset = 0;
         const fields = type.fieldsArray.map(field => {
@@ -32,12 +37,40 @@ export function generateWire(root) {
         .map(field => [field.name, Object.fromEntries(["min_value", "max_value", "sentinel"].filter(name => option(field, name) !== undefined).map(name => [name, option(field, name)]))]))]));
     const uuidType = root.lookupEnum("uroa.wire.GattUuid");
     const uuids = Object.fromEntries(Object.keys(uuidType.values).map(name => [name.toLowerCase().replace(/_([a-z])/g, (_, char) => char.toUpperCase()), option({ options: uuidType.valuesOptions?.[name] }, "json_name")]));
+    const values = {};
+    const messages = {};
+    const limits = {};
+    for (const type of root.lookup("uroa.wire").nestedArray) {
+        if (type.values && type !== uuidType) {
+            const prefix = `${type.name}_`;
+            if (Object.entries(type.values).some(([name, value]) => !name.startsWith(prefix) || value < 0 || value > 255)) {
+                throw new Error(`wire列挙の名前・幅が不正: ${type.name}`);
+            }
+            values[type.name] = Object.fromEntries(Object.entries(type.values).map(([name, value]) => [name.slice(prefix.length), value]));
+            const labels = Object.fromEntries(Object.entries(type.values).flatMap(([name, value]) => {
+                const label = option({ options: type.valuesOptions?.[name] }, "result_message");
+                return label === undefined ? [] : [[value, label]];
+            }));
+            if (Object.keys(labels).length) {
+                messages[type.name] = labels;
+            }
+        }
+        if (type.fieldsArray) {
+            const fields = type.fieldsArray.filter(field => option(field, "max_length") !== undefined);
+            if (fields.length) {
+                limits[type.name] = Object.fromEntries(fields.map(field => [field.name, option(field, "max_length")]));
+            }
+        }
+    }
     const ts = [header, 'import { RpcCode, RpcError } from "./rpc-client";',
         "/** byteOffsetを持つビューも扱う。読み出したbytesは元バッファーを借用する。 */",
-        `export const wireLayouts = ${JSON.stringify(layouts, null, 4)} as const;`,
-        `export const wireDefaults = ${JSON.stringify(defaults, null, 4)} as const;`,
-        `export const wireBounds = ${JSON.stringify(bounds, null, 4)} as const;`,
+        `export const wireLayouts = ${JSON.stringify(Object.fromEntries(Object.entries(layouts).filter(([name]) => modes[name].ts.size).map(([name, value]) => [name, { byteLength: value.byteLength, offset: value.offset }])), null, 4)} as const;`,
+        `export const wireDefaults = ${JSON.stringify(Object.fromEntries(Object.entries(defaults).filter(([, value]) => Object.keys(value).length)), null, 4)} as const;`,
+        `export const wireBounds = ${JSON.stringify(Object.fromEntries(Object.entries(bounds).map(([name, value]) => [name, Object.fromEntries(Object.entries(value).filter(([, rules]) => Object.keys(rules).length))]).filter(([, value]) => Object.keys(value).length)), null, 4)} as const;`,
         `export const gattUuids = ${JSON.stringify(uuids, null, 4)} as const;`,
+        `export const wireValues = ${JSON.stringify(values, null, 4)} as const;`,
+        `export const wireMessages: Readonly<Record<string, Readonly<Record<number, string>>>> = ${JSON.stringify(messages, null, 4)};`,
+        `export const wireLimits = ${JSON.stringify(limits, null, 4)} as const;`,
         `/** 値の意味・タグ別制約は所有者が検査する。生ビットの解釈だけを共通化する。 */
 export function wireInt32(bits: number): number {
     return bits | 0;
@@ -53,9 +86,9 @@ function region(view: DataView, offset: number, length: number): void {
         throw new RpcError(RpcCode.InvalidArgument, "wire領域の長さが不正です。");
     }
 }`,
-        ...Object.entries(layouts).flatMap(([name, layout]) => [
-            `export interface Wire${name} {\n${layout.fields.map(field => `    ${field.name}: ${field.bytes ? "Uint8Array" : "number"};`).join("\n")}\n}`,
-            `/** 部分領域を復号する。全パケットの長さ・版・状態は呼出元で検査する。 */
+        ...Object.entries(layouts).filter(([name]) => modes[name].ts.size).flatMap(([name, layout]) => [
+            ...(modes[name].ts.size ? [`export interface Wire${name} {\n${layout.fields.map(field => `    ${field.name}: ${field.bytes ? "Uint8Array" : "number"};`).join("\n")}\n}`] : []),
+            ...(modes[name].ts.has("decode") ? [`/** 部分領域を復号する。全パケットの長さ・版・状態は呼出元で検査する。 */
 export function read${name}(view: DataView, offset = 0): Wire${name} {
     region(view, offset, ${layout.byteLength});
     return {
@@ -63,9 +96,9 @@ ${layout.fields.map(field => `        ${field.name}: ${field.bytes
         ? `new Uint8Array(view.buffer, view.byteOffset + offset + ${field.offset}, ${field.length})`
         : `view.get${field.signed ? "Int" : "Uint"}${field.length * 8}(offset + ${field.offset}${field.length > 1 ? ", true" : ""})`},`).join("\n")}
     };
-}`,
-            `/** 必要な整数幅を検査して既存領域へ書く。 */
-export function write${name}(view: DataView, offset: number, packet: Wire${name}): void {
+}`] : []),
+            ...(modes[name].ts.has("write") || modes[name].ts.has("encode") ? [`/** 必要な整数幅を検査して既存領域へ書く。 */
+${modes[name].ts.has("write") ? "export " : ""}function write${name}(view: DataView, offset: number, packet: Wire${name}): void {
     region(view, offset, ${layout.byteLength});
 ${layout.fields.flatMap(field => field.bytes ? [
     `    if (packet.${field.name}.byteLength !== ${field.length}) {`,
@@ -74,8 +107,8 @@ ${layout.fields.flatMap(field => field.bytes ? [
     : [`    if (!Number.isInteger(packet.${field.name}) || packet.${field.name} < ${field.signed ? -(2 ** (field.length * 8 - 1)) : 0} || packet.${field.name} > ${2 ** (field.length * 8 - (field.signed ? 1 : 0)) - 1}) {`,
         `        throw new RpcError(RpcCode.InvalidArgument, "${name}.${field.name}が整数幅の範囲外です。");`, "    }",
         `    view.set${field.signed ? "Int" : "Uint"}${field.length * 8}(offset + ${field.offset}, packet.${field.name}${field.length > 1 ? ", true" : ""});`]).join("\n")}
-}`,
-            `/** 固定領域と可変長本体を一度だけコピーして送信用に作る。 */
+}`] : []),
+            ...(modes[name].ts.has("encode") ? [`/** 固定領域と可変長本体を一度だけコピーして送信用に作る。 */
 export function encode${name}(packet: Wire${name}, tail?: Uint8Array): Uint8Array<ArrayBuffer> {
     const bytes = new Uint8Array(${layout.byteLength} + (tail?.byteLength ?? 0));
     write${name}(new DataView(bytes.buffer), 0, packet);
@@ -83,26 +116,32 @@ export function encode${name}(packet: Wire${name}, tail?: Uint8Array): Uint8Arra
         bytes.set(tail, ${layout.byteLength});
     }
     return bytes;
-}`]), ""].join("\n\n");
+}`] : [])]), ""].join("\n\n");
     const cppHeader = ["/**", " * @file uroa_wire.generated.h", " * @brief .protoの部分領域codec。手動編集しない。", " */", "#pragma once", "#include <stddef.h>", "#include <stdint.h>",
         "namespace uroa {", "    namespace wire {", "        namespace GattUuidValues {",
         ...Object.entries(uuids).map(([name, value]) => `            constexpr char ${name}[] = ${JSON.stringify(value)}; ///< 既存GATT UUID。`), "        }",
-        ...Object.entries(layouts).flatMap(([name, layout]) => [
+        ...Object.entries(values).flatMap(([name, entries]) => [
+            `        namespace ${name} {`, "            /**", "             * @brief 既存通信の番号。生バイトの値はcodecが保持し、意味は所有者が検査する。", "             */", "            enum Value : uint8_t {",
+            ...Object.entries(entries).map(([label, value]) => `                ${label} = ${value},`), "            };", "        }",
+        ]),
+        ...Object.entries(limits).flatMap(([name, fields]) => [`        namespace ${name}Limits {`,
+            ...Object.entries(fields).map(([field, value]) => `            constexpr size_t ${field[0].toUpperCase() + field.slice(1)} = ${value}; ///< .protoの最大長・件数。`), "        }"]),
+        ...Object.entries(layouts).filter(([name]) => modes[name].cpp.size).flatMap(([name, layout]) => [
             "        /**", `         * @brief ${name}の既存wire配置。`, "         */", `        struct ${name}Layout {`,
             `            static constexpr size_t ByteLength = ${layout.byteLength}; ///< 固定領域の長さ。`,
             ...layout.fields.flatMap(field => [`            static constexpr size_t ${field.name} = ${field.offset}; ///< フィールド位置。`,
                 ...(defaults[name][field.name] === undefined ? [] : [`            static constexpr uint32_t ${field.name}Default = ${defaults[name][field.name]}; ///< 宣言した既定値。`]),
                 ...Object.entries(bounds[name][field.name]).map(([rule, value]) => `            static constexpr uint32_t ${field.name}${rule === "min_value" ? "Min" : rule === "max_value" ? "Max" : "Sentinel"} = ${value}; ///< 宣言した範囲・予約値。`)]), "        };",
-            "        /**", "         * @brief 復号値。bytesは受信バッファーを借用し、直接構造体を送らない。", "         */", `        struct ${name} {`,
-            ...layout.fields.map(field => `            ${field.bytes ? "const uint8_t *" : `${field.signed ? "int" : "uint"}${field.length * 8}_t `}${field.name}; ///< wire上の値。`), "        };",
-            "        /**", "         * @brief 検査済み領域を復号する。", `         * @param data ${layout.byteLength}バイト以上の領域。`, "         * @return bytesはdataと同じ寿命の借用。", "         */",
-            `        ${name} read${name}(const uint8_t *data);`,
-            "        /**", "         * @brief 固定長の値を書き込む。", `         * @param out ${layout.byteLength}バイト以上の出力領域。`, "         * @param packet 幅とbytesの寿命を保証した値。", "         */",
-            `        void write${name}(uint8_t *out, const ${name} &packet);`, ""]), "    }", "}", ""].join("\n");
+            ...(modes[name].cpp.size ? ["        /**", "         * @brief 復号値。bytesは受信バッファーを借用し、直接構造体を送らない。", "         */", `        struct ${name} {`,
+                ...layout.fields.map(field => `            ${field.bytes ? "const uint8_t *" : `${field.signed ? "int" : "uint"}${field.length * 8}_t `}${field.name}; ///< wire上の値。`), "        };"] : []),
+            ...(modes[name].cpp.has("decode") ? ["        /**", "         * @brief 検査済み領域を復号する。", `         * @param data ${layout.byteLength}バイト以上の領域。`, "         * @return bytesはdataと同じ寿命の借用。", "         */",
+                `        ${name} read${name}(const uint8_t *data);`] : []),
+            ...(modes[name].cpp.has("encode") ? ["        /**", "         * @brief 固定長の値を書き込む。", `         * @param out ${layout.byteLength}バイト以上の出力領域。`, "         * @param packet 幅とbytesの寿命を保証した値。", "         */",
+                `        void write${name}(uint8_t *out, const ${name} &packet);`] : []), ""]), "    }", "}", ""].join("\n");
     const cpp = ["/**", " * @file uroa_wire.generated.cpp", " * @brief .protoの宣言順・little endianの部分領域codec。手動編集しない。", " */",
         '#include "uroa_wire.generated.h"', "#include <string.h>", "namespace uroa {", "    namespace wire {",
         ...Object.entries(layouts).flatMap(([name, layout]) => [
-            "        /**", "         * @brief 検査済み固定領域を復号する。", "         * @param data 入力領域。", "         * @return 値と借用bytes。", "         */",
+            ...(modes[name].cpp.has("decode") ? ["        /**", "         * @brief 検査済み固定領域を復号する。", "         * @param data 入力領域。", "         * @return 値と借用bytes。", "         */",
             `        ${name} read${name}(const uint8_t *data) {`, `            ${name} packet{};`,
             ...layout.fields.flatMap(field => {
                 if (field.bytes) {
@@ -112,13 +151,13 @@ export function encode${name}(packet: Wire${name}, tail?: Uint8Array): Uint8Arra
                     `(static_cast<uint32_t>(data[${field.offset + index}])${index ? ` << ${8 * index}` : ""})`).join(" | ");
                 return [`            const uint32_t ${field.name}Value = ${expression};`,
                     `            packet.${field.name} = ${field.signed ? `static_cast<int${field.length * 8}_t>(${field.name}Value >= ${2 ** (field.length * 8 - 1)}u ? static_cast<int64_t>(${field.name}Value) - ${2 ** (field.length * 8)}LL : ${field.name}Value)` : `static_cast<uint${field.length * 8}_t>(${field.name}Value)`};`];
-            }), "            return packet;", "        }",
-            "        /**", "         * @brief 固定領域を書く。", "         * @param out 出力領域。", "         * @param packet 検証済みの値。", "         */",
+            }), "            return packet;", "        }"] : []),
+            ...(modes[name].cpp.has("encode") ? ["        /**", "         * @brief 固定領域を書く。", "         * @param out 出力領域。", "         * @param packet 検証済みの値。", "         */",
             `        void write${name}(uint8_t *out, const ${name} &packet) {`,
             ...layout.fields.flatMap(field => field.bytes ? [`            memcpy(out + ${field.offset}, packet.${field.name}, ${field.length});`]
                 : [`            const uint32_t ${field.name}Value = static_cast<uint32_t>(packet.${field.name});`,
                     ...Array.from({ length: field.length }, (_, index) => `            out[${field.offset + index}] = static_cast<uint8_t>(${field.name}Value${index ? ` >> ${8 * index}` : ""});`)]),
-            "        }", ""]), "    }", "}", ""].join("\n");
+            "        }"] : []), ""]), "    }", "}", ""].join("\n");
     const records = generateRecords(root, layouts, types);
     return { ts: ts + records.ts, cppHeader: cppHeader + records.cppH, cpp: cpp + records.cpp };
 }

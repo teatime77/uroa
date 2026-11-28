@@ -3,7 +3,7 @@
  * ヘッダー・値はdevice.proto、混在レコードの種別・長さ・制約はwire.protoの生成codecで全件検証する。
  * 登録順との照合・物理単位への変換・ポート反映は各ブロックが担当する。
  */
-import { wireLayouts as packetLayouts, readTelemetryRecords, DeviceInfoRecordsLimits, wireDefaults, wireBounds } from "./device-wire.generated";
+import { type WireRecordLocation as DeviceTelemetryRecord, wireLayouts, readTelemetryRecords, DeviceInfoRecordsLimits, TelemetryRecordsLimits, wireBounds } from "./device-wire.generated";
 /**
  * ESP32と共有する機器一覧の最大バイト数。
  * DeviceInfoは版番号・件数を付けず、センサー→アクチュエータの順にレコードを連結する。
@@ -14,25 +14,13 @@ import { wireLayouts as packetLayouts, readTelemetryRecords, DeviceInfoRecordsLi
  */
 export const DeviceInfoMaxLength = DeviceInfoRecordsLimits.maxBytes;
 /**
- * 現在の機器別センサー通知で受け付ける版番号。
- */
-export const DeviceTelemetryVersion = wireDefaults.TelemetryHeader.version;
-/**
- * 通知の版・状態・連番・時刻が占めるヘッダーのバイト長。
- */
-export const DeviceTelemetryHeaderLength = packetLayouts.TelemetryHeader.byteLength;
-/**
- * 種別と加速度・角速度の生値を含むIMUレコードのバイト長。
- */
-export const IMU6AxisRecordLength = packetLayouts.ImuRecord.byteLength;
-/**
  * 種別と距離uint16を含む超音波レコードのバイト長。
  */
-export const UltrasonicRecordLength = packetLayouts.DistanceRecord.byteLength;
+export const UltrasonicRecordLength = wireLayouts.DistanceRecord.byteLength;
 /**
  * 全機器が最大長のIMUレコードだった場合の通知上限。
  */
-export const DeviceTelemetryMaxLength = DeviceTelemetryHeaderLength + DeviceInfoMaxLength * IMU6AxisRecordLength;
+export const DeviceTelemetryMaxLength = TelemetryRecordsLimits.maxBytes;
 /**
  * 未測定・測定失敗を表す距離の予約値。
  */
@@ -46,17 +34,7 @@ export const MinDistanceMm = wireBounds.DistanceRecord.distanceMm.min_value;
  */
 export const MaxDistanceMm = wireBounds.DistanceRecord.distanceMm.max_value;
 
-/** 検証済みのレコード種別と、DataView内の開始位置。 */
-export interface DeviceTelemetryRecord {
-    /**
-     * 検証済みレコードの機器種別番号。
-     */
-    readonly deviceType: number;
-    /**
-     * 通知全体のDataView内でレコードが始まるバイト位置。
-     */
-    readonly offset: number;
-}
+export type { WireRecordLocation as DeviceTelemetryRecord } from "./device-wire.generated";
 
 /** 通知の時刻とレコード一覧。ブロックへの反映は呼出側が全件照合後に行う。 */
 export interface DeviceTelemetry {

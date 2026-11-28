@@ -29,7 +29,8 @@ import "transport.proto";
 // BLE/Wi-Fiの既存パケット、認証、転送、Snapshot、JPEGの形式は各既存アダプターを維持する。
 // host_type付きmessageは復号後の既存型やローカル所有者の参照であり、通信に直列化しない。
 // host_typeの実体・同一Receipt/Snapshotの所有検査は既存ソースが担当する。
-// wire_packetだけを宣言順・little endian・パディングなしで配置する。番号は位置ではない。
+// wire_packetのCommand/Statusとextended_codecの通知等を宣言順・little endian・パディングなしで配置する。
+// extended_codecの型・配置はwire生成物だけから出し、同じTelemetryを二重生成しない。番号は位置ではない。
 // bitsを省略したuint32/sint32は32bit。可変長APIデータのUTF-8長・要素数はmax_length以下。
 // wire_packetのenumは指定幅の符号なし整数。fixed_valueとmin_value/enum所属は通常形式の受理条件。
 // Call IDはローカル識別用。既存sequence/転送ID/stopId/nonceへはアダプターが対応付ける。
@@ -99,7 +100,8 @@ message StatusPacket {
     uint32 remaining = 8 [(uroa.bits) = 16];
 }
 message TelemetryHeader {
-    option (uroa.wire_packet) = true;
+    option (uroa.ts_codec) = "decode";
+    option (uroa.cpp_codec) = "encode";
     option (uroa.extended_codec) = true;
     uint32 version = 1 [(uroa.bits) = 8, (uroa.fixed_value) = 3];
     uint32 flags = 2 [(uroa.bits) = 8];
@@ -107,7 +109,8 @@ message TelemetryHeader {
     uint32 millis = 4;
 }
 message ImuRecord {
-    option (uroa.wire_packet) = true;
+    option (uroa.ts_codec) = "decode";
+    option (uroa.cpp_codec) = "encode";
     option (uroa.extended_codec) = true;
     uint32 device_type = 1 [(uroa.bits) = 8];
     sint32 acc_x = 2 [(uroa.bits) = 16];
@@ -118,7 +121,8 @@ message ImuRecord {
     sint32 gyro_z = 7 [(uroa.bits) = 16];
 }
 message DistanceRecord {
-    option (uroa.wire_packet) = true;
+    option (uroa.ts_codec) = "decode";
+    option (uroa.cpp_codec) = "encode";
     option (uroa.extended_codec) = true;
     uint32 device_type = 1 [(uroa.bits) = 8];
     uint32 distance_mm = 2 [(uroa.bits) = 16, (uroa.min_value) = 20, (uroa.max_value) = 4000, (uroa.sentinel) = 65535];

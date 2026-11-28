@@ -14,9 +14,13 @@ import {
 
 /** 一括転送の上限。BLEの実サイズはResultから決定する。 */
 export const bytecodeTransfer = {
-    version: 2, maxLength: bytecodeMaxLength, packetLength: 1024, headerLength: 10,
-    resultLength: 20, timeoutMs: 2500, begin: 1, data: 2, commit: 3, abort: 4,
-    receiving: 1, ready: 2, started: 4,
+    version: wire.wireDefaults.TransferHeader.version, maxLength: bytecodeMaxLength,
+    packetLength: wire.wireLayouts.TransferHeader.byteLength + wire.wireLimits.ProgramFrame.payload,
+    headerLength: wire.wireLayouts.TransferHeader.byteLength, resultLength: wire.wireLayouts.TransferResult.byteLength,
+    timeoutMs: 2500,
+    begin: wire.wireValues.TransferOperation.Begin, data: wire.wireValues.TransferOperation.Data,
+    commit: wire.wireValues.TransferOperation.Commit, abort: wire.wireValues.TransferOperation.Abort,
+    ready: wire.wireValues.TransferState.Ready, started: wire.wireValues.TransferState.Started,
 } as const;
 
 /** 配送経路。packetLengthは現在の接続で利用できる上限。 */
@@ -258,14 +262,14 @@ export async function uploadBytecode(
         }
         return sorted;
     };
-    const breakpoints = list(deployment?.breakpoints ?? [], 4096);
-    const stepPcs = list(deployment?.stepPcs ?? [], 65536);
-    const pcOffset = 24 + bytes.byteLength + bytes.byteLength % 2;
+    const breakpoints = list(deployment?.breakpoints ?? [], wire.wireLimits.ProgramBundle.breakpoints);
+    const stepPcs = list(deployment?.stepPcs ?? [], wire.wireLimits.ProgramBundle.points);
+    const pcOffset = wire.wireLayouts.BundleHeader.byteLength + bytes.byteLength + bytes.byteLength % 2;
     const bundle = new Uint8Array(pcOffset + (breakpoints.length + stepPcs.length) * 2);
     const header = new DataView(bundle.buffer);
-    wire.writeBundleHeader(header, 0, { signature: 0x32525055, version: 1, flags: deployment?.start ? 1 : 0,
+    wire.writeBundleHeader(header, 0, { signature: wire.wireDefaults.BundleHeader.signature, version: wire.wireDefaults.BundleHeader.version, flags: deployment?.start ? 1 : 0,
         length: bytes.byteLength, breakpoints: breakpoints.length, points: stepPcs.length, crc: crc32 });
-    bundle.set(bytes, 24);
+    bundle.set(bytes, wire.wireLayouts.BundleHeader.byteLength);
     [...breakpoints, ...stepPcs].forEach((pc, index) => wire.writePc(header, pcOffset + index * wire.wireLayouts.Pc.byteLength, { value: pc }));
     const frameLength = channel.packetLength;
     if (!Number.isInteger(frameLength) || frameLength < 20 || frameLength > bytecodeTransfer.packetLength) {
@@ -273,7 +277,7 @@ export async function uploadBytecode(
     }
     let sequence = 0;
     const send = async (operation: number, position: number, payload: Uint8Array = new Uint8Array()): Promise<void> => {
-        const packet = wire.encodeTransferHeader({ version: 2, op: operation, transfer: transferId,
+        const packet = wire.encodeTransferHeader({ version: bytecodeTransfer.version, op: operation, transfer: transferId,
             sequence: ++sequence, position }, payload);
         await run(async () => {
             check();
@@ -297,10 +301,10 @@ export async function uploadBytecode(
     report(0, "sending", true);
     const crc = wire.encodeWord32({ value: bytecodeCrc32(bundle) });
     await send(bytecodeTransfer.begin, bundle.length, crc);
-    const chunkLength = frameLength - 10;
+    const chunkLength = frameLength - bytecodeTransfer.headerLength;
     await forWireChunks(bundle, chunkLength, check, async (chunk, offset) => {
         await send(bytecodeTransfer.data, offset, chunk);
-        report(Math.max(0, Math.min(bytes.byteLength, offset + chunk.length - 24)), "sending");
+        report(Math.max(0, Math.min(bytes.byteLength, offset + chunk.length - wire.wireLayouts.BundleHeader.byteLength)), "sending");
     });
     report(bytes.byteLength, "validating", true);
     await send(bytecodeTransfer.commit, bundle.length);
@@ -310,15 +314,13 @@ export async function uploadBytecode(
         const reply = await run(() => channel.readResult());
         check();
         const result = wire.readTransferResult(reply);
-        if (reply.byteLength !== 20 || result.version !== 2) {
+        if (reply.byteLength !== bytecodeTransfer.resultLength || result.version !== bytecodeTransfer.version) {
             throw new Error("一括転送Resultが不正です。ファームウェアを更新してください。");
         }
         if (result.transfer === transferId) {
             const code = result.code;
-            if (code !== 0) {
-                const errors = ["成功", "形式不正", "順序・位置不正", "範囲外", "メモリ不足", "CRC不一致",
-                    "コード・PC不正", "受信期限切れ", "混雑", "開始失敗・取消"];
-                throw new Error(`ESP32のPython転送: ${errors[code] ?? `code=${code}`}`);
+            if (code !== wire.wireValues.TransferCode.Ok) {
+                throw new Error(`ESP32のPython転送: ${wire.wireMessages.TransferCode[code] ?? `code=${code}`}`);
             }
             const expected = deployment?.start ? bytecodeTransfer.started : bytecodeTransfer.ready;
             if (result.state === expected && result.op === bytecodeTransfer.commit) {

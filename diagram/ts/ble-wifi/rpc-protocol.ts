@@ -44,8 +44,14 @@ export interface RpcRequest {
 }
 
 /** 第3段階の上限とControl操作。通信の版はWorker内RPCと分離する。 */
-export const rpcProtocol = { version: 1, begin: 1, data: 2, commit: 3, ack: 4, end: 5,
-    ok: 0, idle: 0, request: 1, fault: 2, maxBindings: 32, timeoutMs: 2500, pollMs: 100 } as const;
+export const rpcProtocol = {
+    version: wire.wireDefaults.RemoteHeader.version,
+    begin: wire.wireValues.RemoteOperation.Begin, data: wire.wireValues.RemoteOperation.Data,
+    commit: wire.wireValues.RemoteOperation.Commit, ack: wire.wireValues.RemoteOperation.Ack, end: wire.wireValues.RemoteOperation.End,
+    ok: wire.wireValues.RemoteCode.Ok, idle: wire.wireValues.RemoteKind.Empty,
+    request: wire.wireValues.RemoteKind.Pending, fault: wire.wireValues.RemoteKind.Fault,
+    maxBindings: wire.wireLimits.Registry.records, timeoutMs: 2500, pollMs: 100,
+} as const;
 
 /** 16進指紋をバイト列へ変換し、不正な生成物を登録前に拒否する。 */
 function hashBytes(hash: string): Uint8Array {
@@ -61,7 +67,7 @@ export function encodeRpcConfiguration(build: RemoteProgramBuild): Uint8Array {
     if (!bindings.length || bindings.length > rpcProtocol.maxBindings) {
         throw new Error("RPCの登録数は1〜32件にしてください");
     }
-    const data = new Uint8Array(100 + bindings.length * 10);
+    const data = new Uint8Array(wire.wireLayouts.RegistryHeader.byteLength + bindings.length * wire.wireLayouts.RegistryRecord.byteLength);
     const view = new DataView(data.buffer);
     wire.writeRegistryHeader(view, 0, { version: rpcProtocol.version, count: bindings.length, reserved: 0,
         baseHash: hashBytes(build.baseApiHash), rpcHash: hashBytes(build.apiHash), registryHash: hashBytes(build.registry.fingerprint) });
@@ -73,7 +79,7 @@ export function encodeRpcConfiguration(build: RemoteProgramBuild): Uint8Array {
             || method.parameters.length > 1 || method.parameters.some(parameter => parameter.type !== "int"))) {
             throw new Error("第3段階のRPCはdef・None戻り値・整数引数0〜1個に対応しています");
         }
-        const offset = 100 + index * 10;
+        const offset = wire.wireLayouts.RegistryHeader.byteLength + index * wire.wireLayouts.RegistryRecord.byteLength;
         wire.writeRegistryRecord(view, offset, { native: binding.nativeId, object: binding.objectId,
             method: binding.methodId, classId: owner.id, argc: method?.parameters.length ?? 0, reserved: 0 });
     }
@@ -101,7 +107,7 @@ export class RpcTransport {
         do {
             const value = await this.channel.readResult();
             const result = wire.readRemoteResult(value);
-            if (value.byteLength !== 20 || result.version !== rpcProtocol.version) {
+            if (value.byteLength !== wire.wireLayouts.RemoteResult.byteLength || result.version !== rpcProtocol.version) {
                 throw new Error("RPCの受付結果の形式が不正です");
             }
             if (result.op === op && result.sequence === sequence && result.nonce === this.nonce) {
@@ -120,7 +126,7 @@ export class RpcTransport {
         const begin = wire.encodeRemoteBeginBody({ total: data.length, crc: bytecodeCrc32(data) });
         signal.throwIfAborted();
         await this.send(rpcProtocol.begin, begin);
-        await forWireChunks(data, 10, () => signal.throwIfAborted(), async (chunk, offset) => {
+        await forWireChunks(data, wire.wireLimits.RemoteFrame.payload - wire.wireLayouts.Offset16.byteLength, () => signal.throwIfAborted(), async (chunk, offset) => {
             await this.send(rpcProtocol.data, wire.encodeOffset16({ value: offset }, chunk));
         });
         signal.throwIfAborted();
@@ -131,7 +137,7 @@ export class RpcTransport {
     async read(): Promise<RpcRequest | undefined> {
         const value = await this.channel.readEvent();
         const event = wire.readRemoteEvent(value);
-        if (value.byteLength !== 20 || event.version !== rpcProtocol.version || event.nonce !== this.nonce) {
+        if (value.byteLength !== wire.wireLayouts.RemoteEvent.byteLength || event.version !== rpcProtocol.version || event.nonce !== this.nonce) {
             throw new Error("RPCの接続または実行世代が変わりました");
         }
         const kind = event.kind;

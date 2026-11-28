@@ -1,6 +1,7 @@
 /**
  * データを受け渡すブロックと、入力・カメラ・計算ブロックを実装する。ポート接続はport.ts、配置と操作はcanvas.ts、実行の停止はruntime.tsが担当する。
  */
+import { wireValues } from "./ble-wifi/device-wire.generated";
 ///<reference path="ui.ts" />
 
 import { assert, msg, MyError, sum, Vec2 } from "@i18n";
@@ -30,19 +31,13 @@ const numberWidth = 45;
 /**
  * 機器種別でセンサーとアクチュエーターを分ける境界値。
  */
-const ActuatorBase = 128;
+const ActuatorBase = wireValues.DeviceKind.ServoMotor;
 
 /**
- * WebとESP32で共有するセンサー・アクチュエーターの種別番号。
+ * WebとESP32で共有する種別番号はwire.protoから生成する。UIの分類境界も同じ番号を使う。
  */
-export enum DeviceType { 
-    IMU6Axis = 0,
-    IMU9Axis = 1,
-    UltrasonicDistanceSensor = 2,
-    Camera = 3,
-
-    ServoMotor = ActuatorBase,
- }
+export const DeviceType = wireValues.DeviceKind;
+export type DeviceType = typeof DeviceType[keyof typeof DeviceType];
 
 /**
  * 入出力ポート・描画・保存・実行を持つdiagramブロックの基底。

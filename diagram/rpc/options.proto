@@ -77,8 +77,8 @@ extend google.protobuf.MessageOptions {
     bool wire_packet = 51101;
     string host_type = 51102;
     string host_import = 51103;
-    string ts_codec = 51104; // 未指定なら生成しない。encodeまたはdecode。
-    string cpp_codec = 51105; // 未指定なら生成しない。encodeまたはdecode。
+    string ts_codec = 51104; // 未指定は出力しない。encode/decode/write（既存領域）をカンマで列挙する。
+    string cpp_codec = 51105; // 未指定は出力しない。encode/decodeをカンマで列挙する。
     string result_enum = 51106; // 結果番号とメッセージを持つenum。
     StatusBinding status_binding = 51107;
     bool extended_codec = 51108; // 部分領域・固定bytesを扱う共通wire codec。

@@ -1,5 +1,23 @@
 # ビルドと回帰テスト
 
+## RPC生成化6：旧実装の整理と削減確認（2026-11-28）
+
+[生成化計画](diagram/python/rpc-implementation-plan.md)の生成化6を実施した。生成方向の指定を[共通検査](../diagram/rpc/codec-directions.mjs)へ集約し、未使用のwire／JSON codec・検査・型・配置表を削除した。Telemetryの二重生成、Protocolの旧APIと汎用読書き、手書きの通信enum・重複定義を整理した。仕様は.protoと各ソースコメント、残す手書きと集計は計画書の実施記録を参照する。
+
+uroaルートで以下に成功した。
+
+```powershell
+node diagram/rpc/generate.mjs --esp32
+node diagram/rpc/generate.mjs --check --esp32
+npm.cmd run verify
+```
+
+13生成物を照合し、生成化5の5通常配置＋34拡張配置を現在の.protoと静的に比較した。重複分を含む39配置で長さ・位置・幅・符号が一致した。公開32操作／購読と内部STREAMは維持した。生成codec関数の参照調査ではTS 179→53個、C++ 145→55個に減少し、残る対象関数に未参照のものはなかった。型・ソース参照の静的確認であり、codecの実行比較は行っていない。
+
+Web最終ビルドは成功（Vite 19.68秒、92 WebGPU資産を含む成果物確認）。game import混在2件とBinaryenのNode分岐外部化の既存警告は継続。Emscripten 4.0.23でも共通VMと整理後の生成C++を再ビルドし、JS／Wasm／assets.jsonは既存配布資産と同一だった。ESP32のビルド結果は[別リポジトリーの記録](../../esp32/docs/build-and-test.md)を参照する。
+
+手書き保守対象は今回142物理行、生成化1から累計369行減少した。生成物は生成化5から4,852行減少したが、定義・生成器を含めた総行数は生成化1より増加している。基準JSONは変更していない。生成化1〜6は実装・静的確認・ビルドまで完了し、従来の指定に従ってテストは作成・実行していない。ブラウザ・実BLE／Wi-Fi・JPEG・Upload・実機確認、Python Future・配列・Wi-Fi配送は未実施／未着手。
+
 ## RPC生成化5：既存通信への展開（2026-11-28）
 
 [生成化計画](diagram/python/rpc-implementation-plan.md)の生成化5を実施した。機器一覧・混在通知・コード転送・デバッグ／Snapshot・Python RPCとBLE Wi-Fi設定の固定領域、JSON・HTTP経路・Wi-Fi転送窓口へ生成処理を接続した。生成元は[wire.proto](../diagram/rpc/wire.proto)・[transport.proto](../diagram/rpc/transport.proto)、状態・所有と認証の責任は各ソースのコメントを参照する。既存形式とJPEGの生配送を維持する。

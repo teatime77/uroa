@@ -8,8 +8,117 @@ import "options.proto";
 // DebugEventのsize/crcはPausedでSnapshot長/CRC、非Pausedでは命令数/PC。stop_idはError時に失敗PC。
 // Snapshotのpayloadはタグ別の生ビット。GC参照の本体・アドレスを送信する変更はしない。
 // Registryの3指紋は固定32バイト。動的Python署名の生成・照合は既存のRemote/VMが担当する。
+// ts_codec/cpp_codecは必要な方向だけを列挙する。TSのwriteは既存領域、encodeは最終フレームを作る。
+// 版・番号・最大長は生成定義を直接参照する。bytecode命令・値タグとGCの意味はVM側の契約に従う。
+
+// 通信番号はこの列挙を正本とする。生成物はEnumName_接頭辞を除いた名前空間へ配置する。
+enum TransferOperation {
+    TransferOperation_None = 0;
+    TransferOperation_Begin = 1;
+    TransferOperation_Data = 2;
+    TransferOperation_Commit = 3;
+    TransferOperation_Abort = 4;
+}
+
+enum TransferCode {
+    TransferCode_Ok = 0 [(uroa.result_message) = "成功"];
+    TransferCode_Format = 1 [(uroa.result_message) = "形式不正"];
+    TransferCode_Order = 2 [(uroa.result_message) = "順序・位置不正"];
+    TransferCode_Range = 3 [(uroa.result_message) = "範囲外"];
+    TransferCode_Memory = 4 [(uroa.result_message) = "メモリ不足"];
+    TransferCode_Crc = 5 [(uroa.result_message) = "CRC不一致"];
+    TransferCode_Invalid = 6 [(uroa.result_message) = "コード・PC不正"];
+    TransferCode_Timeout = 7 [(uroa.result_message) = "受信期限切れ"];
+    TransferCode_Busy = 8 [(uroa.result_message) = "混雑"];
+    TransferCode_Start = 9 [(uroa.result_message) = "開始失敗・取消"];
+}
+
+enum TransferState {
+    TransferState_Idle = 0;
+    TransferState_Receiving = 1;
+    TransferState_Ready = 2;
+    TransferState_Failed = 3;
+    TransferState_Started = 4;
+}
+
+enum DebugCode {
+    DebugCode_Ok = 0 [(uroa.result_message) = "成功"];
+    DebugCode_Format = 1 [(uroa.result_message) = "形式不正"];
+    DebugCode_Order = 2 [(uroa.result_message) = "順序不正"];
+    DebugCode_Range = 3 [(uroa.result_message) = "範囲外"];
+    DebugCode_Memory = 4 [(uroa.result_message) = "メモリ不足"];
+    DebugCode_Crc = 5 [(uroa.result_message) = "CRC不一致"];
+    DebugCode_Invalid = 6 [(uroa.result_message) = "不正なブレークポイント"];
+    DebugCode_Busy = 7 [(uroa.result_message) = "VM実行中または通信混雑"];
+    DebugCode_Stale = 8 [(uroa.result_message) = "プログラムまたは停止情報が失効"];
+    DebugCode_Timeout = 9 [(uroa.result_message) = "受信期限切れ"];
+}
+
+enum DebugOperation {
+    DebugOperation_None = 0;
+    DebugOperation_Begin = 1;
+    DebugOperation_Data = 2;
+    DebugOperation_Commit = 3;
+    DebugOperation_Query = 4;
+    DebugOperation_Chunk = 5;
+    DebugOperation_Clear = 6;
+    DebugOperation_PointsBegin = 7;
+    DebugOperation_PointsData = 8;
+    DebugOperation_PointsCommit = 9;
+    DebugOperation_Continue = 10;
+    DebugOperation_Over = 11;
+    DebugOperation_In = 12;
+    DebugOperation_Out = 13;
+}
+
+enum RemoteCode {
+    RemoteCode_Ok = 0;
+    RemoteCode_Format = 1;
+    RemoteCode_Order = 2;
+    RemoteCode_Range = 3;
+    RemoteCode_Busy = 4;
+    RemoteCode_Mismatch = 5;
+    RemoteCode_Timeout = 6;
+}
+
+enum RemoteOperation {
+    RemoteOperation_None = 0;
+    RemoteOperation_Begin = 1;
+    RemoteOperation_Data = 2;
+    RemoteOperation_Commit = 3;
+    RemoteOperation_Ack = 4;
+    RemoteOperation_End = 5;
+}
+
+enum RemoteState {
+    RemoteState_Unregistered = 0;
+    RemoteState_Receiving = 1;
+    RemoteState_Configured = 2;
+}
+
+enum RemoteKind {
+    RemoteKind_Empty = 0;
+    RemoteKind_Pending = 1;
+    RemoteKind_Fault = 2;
+}
+
+enum ProvisionOperation {
+    ProvisionOperation_Reset = 0;
+    ProvisionOperation_Append = 1;
+    ProvisionOperation_Commit = 2;
+}
+
+enum DeviceKind {
+    DeviceKind_IMU6Axis = 0;
+    DeviceKind_IMU9Axis = 1;
+    DeviceKind_UltrasonicDistanceSensor = 2;
+    DeviceKind_Camera = 3;
+    DeviceKind_ServoMotor = 128;
+}
 
 message TransferHeader {
+    option (uroa.ts_codec) = "encode";
+    option (uroa.cpp_codec) = "decode";
     option (uroa.extended_codec) = true;
     uint32 version = 1 [(uroa.bits) = 8, (uroa.wire_default) = 2];
     uint32 op = 2 [(uroa.bits) = 8];
@@ -19,6 +128,7 @@ message TransferHeader {
 }
 
 message TransferBegin {
+    option (uroa.cpp_codec) = "decode";
     option (uroa.extended_codec) = true;
     uint32 version = 1 [(uroa.bits) = 8, (uroa.wire_default) = 2];
     uint32 op = 2 [(uroa.bits) = 8];
@@ -29,6 +139,8 @@ message TransferBegin {
 }
 
 message TransferResult {
+    option (uroa.ts_codec) = "decode";
+    option (uroa.cpp_codec) = "encode,decode";
     option (uroa.extended_codec) = true;
     uint32 version = 1 [(uroa.bits) = 8, (uroa.wire_default) = 2];
     uint32 code = 2 [(uroa.bits) = 8];
@@ -42,8 +154,10 @@ message TransferResult {
 }
 
 message BundleHeader {
+    option (uroa.ts_codec) = "write";
+    option (uroa.cpp_codec) = "decode";
     option (uroa.extended_codec) = true;
-    uint32 signature = 1 [(uroa.bits) = 32];
+    uint32 signature = 1 [(uroa.bits) = 32, (uroa.wire_default) = 844255317]; // UPR2
     uint32 version = 2 [(uroa.bits) = 16, (uroa.wire_default) = 1];
     uint32 flags = 3 [(uroa.bits) = 16];
     uint32 length = 4 [(uroa.bits) = 32];
@@ -53,6 +167,8 @@ message BundleHeader {
 }
 
 message DebugHeader {
+    option (uroa.ts_codec) = "encode";
+    option (uroa.cpp_codec) = "decode";
     option (uroa.extended_codec) = true;
     uint32 version = 1 [(uroa.bits) = 8, (uroa.wire_default) = 1];
     uint32 op = 2 [(uroa.bits) = 8];
@@ -61,6 +177,7 @@ message DebugHeader {
 }
 
 message DebugBegin {
+    option (uroa.cpp_codec) = "decode";
     option (uroa.extended_codec) = true;
     uint32 version = 1 [(uroa.bits) = 8, (uroa.wire_default) = 1];
     uint32 op = 2 [(uroa.bits) = 8];
@@ -72,6 +189,7 @@ message DebugBegin {
 }
 
 message DebugData {
+    option (uroa.cpp_codec) = "decode";
     option (uroa.extended_codec) = true;
     uint32 version = 1 [(uroa.bits) = 8, (uroa.wire_default) = 1];
     uint32 op = 2 [(uroa.bits) = 8];
@@ -81,6 +199,7 @@ message DebugData {
 }
 
 message DebugChunk {
+    option (uroa.cpp_codec) = "decode";
     option (uroa.extended_codec) = true;
     uint32 version = 1 [(uroa.bits) = 8, (uroa.wire_default) = 1];
     uint32 op = 2 [(uroa.bits) = 8];
@@ -91,6 +210,7 @@ message DebugChunk {
 }
 
 message DebugExecute {
+    option (uroa.cpp_codec) = "decode";
     option (uroa.extended_codec) = true;
     uint32 version = 1 [(uroa.bits) = 8, (uroa.wire_default) = 1];
     uint32 op = 2 [(uroa.bits) = 8];
@@ -100,6 +220,8 @@ message DebugExecute {
 }
 
 message DebugResult {
+    option (uroa.ts_codec) = "decode";
+    option (uroa.cpp_codec) = "encode";
     option (uroa.extended_codec) = true;
     uint32 version = 1 [(uroa.bits) = 8, (uroa.wire_default) = 1];
     uint32 op = 2 [(uroa.bits) = 8];
@@ -113,6 +235,8 @@ message DebugResult {
 }
 
 message DebugEvent {
+    option (uroa.ts_codec) = "decode";
+    option (uroa.cpp_codec) = "encode,decode";
     option (uroa.extended_codec) = true;
     uint32 version = 1 [(uroa.bits) = 8, (uroa.wire_default) = 2];
     uint32 state = 2 [(uroa.bits) = 8];
@@ -125,6 +249,8 @@ message DebugEvent {
 }
 
 message SnapshotHeader {
+    option (uroa.ts_codec) = "decode";
+    option (uroa.cpp_codec) = "encode";
     option (uroa.extended_codec) = true;
     uint32 version = 1 [(uroa.bits) = 8, (uroa.wire_default) = 6];
     uint32 reason = 2 [(uroa.bits) = 8];
@@ -137,6 +263,8 @@ message SnapshotHeader {
 }
 
 message SnapshotValue {
+    option (uroa.ts_codec) = "decode";
+    option (uroa.cpp_codec) = "encode";
     option (uroa.extended_codec) = true;
     uint32 tag = 1 [(uroa.bits) = 8];
     uint32 reserved = 2 [(uroa.bits) = 8];
@@ -145,22 +273,30 @@ message SnapshotValue {
 }
 
 message StringHeader {
+    option (uroa.ts_codec) = "decode";
+    option (uroa.cpp_codec) = "encode";
     option (uroa.extended_codec) = true;
     uint32 id = 1 [(uroa.bits) = 32];
     uint32 length = 2 [(uroa.bits) = 32];
 }
 
 message Word32 {
+    option (uroa.ts_codec) = "encode,decode";
+    option (uroa.cpp_codec) = "encode";
     option (uroa.extended_codec) = true;
     uint32 value = 1 [(uroa.bits) = 32];
 }
 
 message Pc {
+    option (uroa.ts_codec) = "write";
+    option (uroa.cpp_codec) = "decode";
     option (uroa.extended_codec) = true;
     uint32 value = 1 [(uroa.bits) = 16];
 }
 
 message RemoteHeader {
+    option (uroa.ts_codec) = "encode";
+    option (uroa.cpp_codec) = "decode";
     option (uroa.extended_codec) = true;
     uint32 version = 1 [(uroa.bits) = 8, (uroa.wire_default) = 1];
     uint32 op = 2 [(uroa.bits) = 8];
@@ -169,6 +305,7 @@ message RemoteHeader {
 }
 
 message RemoteBegin {
+    option (uroa.cpp_codec) = "decode";
     option (uroa.extended_codec) = true;
     uint32 version = 1 [(uroa.bits) = 8, (uroa.wire_default) = 1];
     uint32 op = 2 [(uroa.bits) = 8];
@@ -179,6 +316,7 @@ message RemoteBegin {
 }
 
 message RemoteData {
+    option (uroa.cpp_codec) = "decode";
     option (uroa.extended_codec) = true;
     uint32 version = 1 [(uroa.bits) = 8, (uroa.wire_default) = 1];
     uint32 op = 2 [(uroa.bits) = 8];
@@ -188,6 +326,7 @@ message RemoteData {
 }
 
 message RemoteAck {
+    option (uroa.cpp_codec) = "decode";
     option (uroa.extended_codec) = true;
     uint32 version = 1 [(uroa.bits) = 8, (uroa.wire_default) = 1];
     uint32 op = 2 [(uroa.bits) = 8];
@@ -197,6 +336,8 @@ message RemoteAck {
 }
 
 message RemoteResult {
+    option (uroa.ts_codec) = "decode";
+    option (uroa.cpp_codec) = "encode";
     option (uroa.extended_codec) = true;
     uint32 version = 1 [(uroa.bits) = 8, (uroa.wire_default) = 1];
     uint32 op = 2 [(uroa.bits) = 8];
@@ -210,6 +351,8 @@ message RemoteResult {
 }
 
 message RemoteEvent {
+    option (uroa.ts_codec) = "decode";
+    option (uroa.cpp_codec) = "encode";
     option (uroa.extended_codec) = true;
     uint32 version = 1 [(uroa.bits) = 8, (uroa.wire_default) = 1];
     uint32 kind = 2 [(uroa.bits) = 8];
@@ -223,6 +366,8 @@ message RemoteEvent {
 }
 
 message RegistryHeader {
+    option (uroa.ts_codec) = "write";
+    option (uroa.cpp_codec) = "decode";
     option (uroa.extended_codec) = true;
     uint32 version = 1 [(uroa.bits) = 8, (uroa.wire_default) = 1];
     uint32 count = 2 [(uroa.bits) = 8];
@@ -233,6 +378,8 @@ message RegistryHeader {
 }
 
 message RegistryRecord {
+    option (uroa.ts_codec) = "write";
+    option (uroa.cpp_codec) = "decode";
     option (uroa.extended_codec) = true;
     uint32 native = 1 [(uroa.bits) = 16];
     uint32 object = 2 [(uroa.bits) = 16];
@@ -243,16 +390,22 @@ message RegistryRecord {
 }
 
 message ProvisionFrame {
+    option (uroa.ts_codec) = "encode";
+    option (uroa.cpp_codec) = "decode";
     option (uroa.extended_codec) = true;
     uint32 op = 1 [(uroa.bits) = 8];
 }
 
 message DeviceTag {
+    option (uroa.ts_codec) = "write";
+    option (uroa.cpp_codec) = "decode";
     option (uroa.extended_codec) = true;
     uint32 device_type = 1 [(uroa.bits) = 8];
 }
 
 message DeviceServo {
+    option (uroa.ts_codec) = "write";
+    option (uroa.cpp_codec) = "decode";
     option (uroa.extended_codec) = true;
     uint32 device_type = 1 [(uroa.bits) = 8];
     uint32 channel = 2 [(uroa.bits) = 8, (uroa.max_value) = 15];
@@ -260,17 +413,20 @@ message DeviceServo {
 }
 
 message RemoteBeginBody {
+    option (uroa.ts_codec) = "encode";
     option (uroa.extended_codec) = true;
     uint32 total = 1 [(uroa.bits) = 16];
     uint32 crc = 2 [(uroa.bits) = 32];
 }
 
 message Offset16 {
+    option (uroa.ts_codec) = "encode";
     option (uroa.extended_codec) = true;
     uint32 value = 1 [(uroa.bits) = 16];
 }
 
 message DebugListBody {
+    option (uroa.ts_codec) = "encode";
     option (uroa.extended_codec) = true;
     uint32 count = 1 [(uroa.bits) = 32];
     uint32 crc = 2 [(uroa.bits) = 32];
@@ -278,6 +434,7 @@ message DebugListBody {
 }
 
 message DebugChunkBody {
+    option (uroa.ts_codec) = "encode";
     option (uroa.extended_codec) = true;
     uint32 stop_id = 1 [(uroa.bits) = 32];
     uint32 offset = 2 [(uroa.bits) = 32];
@@ -285,12 +442,16 @@ message DebugChunkBody {
 
 // 一覧は版・件数なし、Telemetryはversion 3ヘッダー後に登録順のレコード列。
 message DeviceInfoRecords {
+    option (uroa.ts_codec) = "write";
+    option (uroa.cpp_codec) = "decode";
     option (uroa.record_set) = { tag_field: "deviceType" max_records: 20 max_bytes: 20
         variants: { tag: 0 type: "DeviceTag" } variants: { tag: 1 type: "DeviceTag" }
         variants: { tag: 2 type: "DeviceTag" } variants: { tag: 3 type: "DeviceTag" }
         variants: { tag: 128 type: "DeviceServo" } };
 }
 message TelemetryRecords {
+    option (uroa.ts_codec) = "decode";
+    option (uroa.cpp_codec) = "encode";
     option (uroa.record_set) = { header: "TelemetryHeader" tag_field: "deviceType" max_records: 20 max_bytes: 268
         variants: { tag: 0 type: "ImuRecord" } variants: { tag: 2 type: "DistanceRecord" } };
 }
