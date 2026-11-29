@@ -49,6 +49,27 @@ export const wireLayouts = {
             "revision": 4
         }
     },
+    "DebugChunk": {
+        "byteLength": 16,
+        "offset": {
+            "version": 0,
+            "op": 1,
+            "request": 2,
+            "revision": 4,
+            "stopId": 8,
+            "offset": 12
+        }
+    },
+    "DebugExecute": {
+        "byteLength": 12,
+        "offset": {
+            "version": 0,
+            "op": 1,
+            "request": 2,
+            "revision": 4,
+            "stopId": 8
+        }
+    },
     "DebugResult": {
         "byteLength": 20,
         "offset": {
@@ -191,13 +212,6 @@ export const wireLayouts = {
             "deviceType": 0,
             "channel": 1,
             "mode": 2
-        }
-    },
-    "DebugChunkBody": {
-        "byteLength": 8,
-        "offset": {
-            "stopId": 0,
-            "offset": 4
         }
     },
     "TelemetryHeader": {
@@ -676,6 +690,97 @@ export function encodeDebugHeader(packet: WireDebugHeader, tail?: Uint8Array): U
     return bytes;
 }
 
+export interface WireDebugChunk {
+    version: number;
+    op: number;
+    request: number;
+    revision: number;
+    stopId: number;
+    offset: number;
+}
+
+/** 必要な整数幅を検査して既存領域へ書く。 */
+function writeDebugChunk(view: DataView, offset: number, packet: WireDebugChunk): void {
+    region(view, offset, 16);
+    if (!Number.isInteger(packet.version) || packet.version < 0 || packet.version > 255) {
+        throw new RpcError(RpcCode.InvalidArgument, "DebugChunk.versionが整数幅の範囲外です。");
+    }
+    view.setUint8(offset + 0, packet.version);
+    if (!Number.isInteger(packet.op) || packet.op < 0 || packet.op > 255) {
+        throw new RpcError(RpcCode.InvalidArgument, "DebugChunk.opが整数幅の範囲外です。");
+    }
+    view.setUint8(offset + 1, packet.op);
+    if (!Number.isInteger(packet.request) || packet.request < 0 || packet.request > 65535) {
+        throw new RpcError(RpcCode.InvalidArgument, "DebugChunk.requestが整数幅の範囲外です。");
+    }
+    view.setUint16(offset + 2, packet.request, true);
+    if (!Number.isInteger(packet.revision) || packet.revision < 0 || packet.revision > 4294967295) {
+        throw new RpcError(RpcCode.InvalidArgument, "DebugChunk.revisionが整数幅の範囲外です。");
+    }
+    view.setUint32(offset + 4, packet.revision, true);
+    if (!Number.isInteger(packet.stopId) || packet.stopId < 0 || packet.stopId > 4294967295) {
+        throw new RpcError(RpcCode.InvalidArgument, "DebugChunk.stopIdが整数幅の範囲外です。");
+    }
+    view.setUint32(offset + 8, packet.stopId, true);
+    if (!Number.isInteger(packet.offset) || packet.offset < 0 || packet.offset > 4294967295) {
+        throw new RpcError(RpcCode.InvalidArgument, "DebugChunk.offsetが整数幅の範囲外です。");
+    }
+    view.setUint32(offset + 12, packet.offset, true);
+}
+
+/** 固定領域と可変長本体を一度だけコピーして送信用に作る。 */
+export function encodeDebugChunk(packet: WireDebugChunk, tail?: Uint8Array): Uint8Array<ArrayBuffer> {
+    const bytes = new Uint8Array(16 + (tail?.byteLength ?? 0));
+    writeDebugChunk(new DataView(bytes.buffer), 0, packet);
+    if (tail) {
+        bytes.set(tail, 16);
+    }
+    return bytes;
+}
+
+export interface WireDebugExecute {
+    version: number;
+    op: number;
+    request: number;
+    revision: number;
+    stopId: number;
+}
+
+/** 必要な整数幅を検査して既存領域へ書く。 */
+function writeDebugExecute(view: DataView, offset: number, packet: WireDebugExecute): void {
+    region(view, offset, 12);
+    if (!Number.isInteger(packet.version) || packet.version < 0 || packet.version > 255) {
+        throw new RpcError(RpcCode.InvalidArgument, "DebugExecute.versionが整数幅の範囲外です。");
+    }
+    view.setUint8(offset + 0, packet.version);
+    if (!Number.isInteger(packet.op) || packet.op < 0 || packet.op > 255) {
+        throw new RpcError(RpcCode.InvalidArgument, "DebugExecute.opが整数幅の範囲外です。");
+    }
+    view.setUint8(offset + 1, packet.op);
+    if (!Number.isInteger(packet.request) || packet.request < 0 || packet.request > 65535) {
+        throw new RpcError(RpcCode.InvalidArgument, "DebugExecute.requestが整数幅の範囲外です。");
+    }
+    view.setUint16(offset + 2, packet.request, true);
+    if (!Number.isInteger(packet.revision) || packet.revision < 0 || packet.revision > 4294967295) {
+        throw new RpcError(RpcCode.InvalidArgument, "DebugExecute.revisionが整数幅の範囲外です。");
+    }
+    view.setUint32(offset + 4, packet.revision, true);
+    if (!Number.isInteger(packet.stopId) || packet.stopId < 0 || packet.stopId > 4294967295) {
+        throw new RpcError(RpcCode.InvalidArgument, "DebugExecute.stopIdが整数幅の範囲外です。");
+    }
+    view.setUint32(offset + 8, packet.stopId, true);
+}
+
+/** 固定領域と可変長本体を一度だけコピーして送信用に作る。 */
+export function encodeDebugExecute(packet: WireDebugExecute, tail?: Uint8Array): Uint8Array<ArrayBuffer> {
+    const bytes = new Uint8Array(12 + (tail?.byteLength ?? 0));
+    writeDebugExecute(new DataView(bytes.buffer), 0, packet);
+    if (tail) {
+        bytes.set(tail, 12);
+    }
+    return bytes;
+}
+
 export interface WireDebugResult {
     version: number;
     op: number;
@@ -1046,34 +1151,6 @@ export function writeDeviceServo(view: DataView, offset: number, packet: WireDev
     view.setUint8(offset + 2, packet.mode);
 }
 
-export interface WireDebugChunkBody {
-    stopId: number;
-    offset: number;
-}
-
-/** 必要な整数幅を検査して既存領域へ書く。 */
-function writeDebugChunkBody(view: DataView, offset: number, packet: WireDebugChunkBody): void {
-    region(view, offset, 8);
-    if (!Number.isInteger(packet.stopId) || packet.stopId < 0 || packet.stopId > 4294967295) {
-        throw new RpcError(RpcCode.InvalidArgument, "DebugChunkBody.stopIdが整数幅の範囲外です。");
-    }
-    view.setUint32(offset + 0, packet.stopId, true);
-    if (!Number.isInteger(packet.offset) || packet.offset < 0 || packet.offset > 4294967295) {
-        throw new RpcError(RpcCode.InvalidArgument, "DebugChunkBody.offsetが整数幅の範囲外です。");
-    }
-    view.setUint32(offset + 4, packet.offset, true);
-}
-
-/** 固定領域と可変長本体を一度だけコピーして送信用に作る。 */
-export function encodeDebugChunkBody(packet: WireDebugChunkBody, tail?: Uint8Array): Uint8Array<ArrayBuffer> {
-    const bytes = new Uint8Array(8 + (tail?.byteLength ?? 0));
-    writeDebugChunkBody(new DataView(bytes.buffer), 0, packet);
-    if (tail) {
-        bytes.set(tail, 8);
-    }
-    return bytes;
-}
-
 export interface WireTelemetryHeader {
     version: number;
     flags: number;
@@ -1425,4 +1502,37 @@ export function acceptRemoteEvent(view: DataView, expected: Pick<WireRemoteEvent
         throw new Error("通信結果の確定値が一致しません。");
     }
     return result;
+}
+
+/** 宣言した操作・固定領域と応答の対応を組み立てる。転送bodyは共通手順から借用する。 */
+export function makeDebugQuery(request: number): DebugRequest {
+    const op = wireValues.DebugOperation.Query;
+    return { bytes: encodeDebugHeader({ version: 2, op: op, request: request, revision: 0 }), expected: { op, request } };
+}
+/** 宣言した操作・固定領域と応答の対応を組み立てる。転送bodyは共通手順から借用する。 */
+export function makeDebugChunk(request: number, revision: number, stopId: number, offset: number): DebugRequest {
+    const op = wireValues.DebugOperation.Chunk;
+    return { bytes: encodeDebugChunk({ version: 2, op: op, request: request, revision: revision, stopId: stopId, offset: offset }), expected: { op, request, revision } };
+}
+/** 宣言した操作・固定領域と応答の対応を組み立てる。転送bodyは共通手順から借用する。 */
+export function makeDebugClear(request: number, revision: number): DebugRequest {
+    const op = wireValues.DebugOperation.Clear;
+    return { bytes: encodeDebugHeader({ version: 2, op: op, request: request, revision: revision }), expected: { op, request, revision } };
+}
+/** 宣言した操作・固定領域と応答の対応を組み立てる。転送bodyは共通手順から借用する。 */
+export function makeDebugExecute(op: number, request: number, revision: number, stopId: number): DebugRequest {
+    return { bytes: encodeDebugExecute({ version: 2, op: op, request: request, revision: revision, stopId: stopId }), expected: { op, request, revision } };
+}
+/** 宣言した操作・固定領域と応答の対応を組み立てる。転送bodyは共通手順から借用する。 */
+export function makeDebugBreakpoints(op: number, request: number, revision: number, body: Uint8Array): DebugRequest {
+    return { bytes: encodeDebugHeader({ version: 2, op: op, request: request, revision: revision }, body), expected: { op, request, revision } };
+}
+/** 宣言した操作・固定領域と応答の対応を組み立てる。転送bodyは共通手順から借用する。 */
+export function makeDebugPoints(op: number, request: number, revision: number, body: Uint8Array): DebugRequest {
+    return { bytes: encodeDebugHeader({ version: 2, op: op, request: request, revision: revision }, body), expected: { op, request, revision } };
+}
+/** 共通交換へ渡す要求。番号・世代は呼出元が採番し、確認済み応答は既存のaccept関数を使う。 */
+export interface DebugRequest {
+    bytes: Uint8Array;
+    expected: Parameters<typeof acceptDebugResult>[1];
 }

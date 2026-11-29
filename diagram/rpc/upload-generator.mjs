@@ -50,6 +50,7 @@ export function generateUploads(types, layouts, values) {
     }
     const fields = Object.keys(Object.values(uploads)[0]);
     return {
+        bindings: uploads,
         ts: `\n/** .protoの段階転送。位置はunitBytes単位、確定前の内容は機能へ反映しない。 */\nexport const uploadLayouts = ${JSON.stringify(uploads, null, 4)} as const;\n`,
         cppHeader: ["namespace uroa {", "    namespace wire {", "        /**", "         * @brief 共通転送の操作・領域・位置単位。値は.protoから生成する。", "         */", "        struct UploadLayout {",
             ...fields.map(name => `            ${name === "acknowledgeEach" ? "bool" : name.endsWith("Ms") ? "uint32_t" : "uint8_t"} ${name}; ///< ${name}の宣言値。`), "        };",

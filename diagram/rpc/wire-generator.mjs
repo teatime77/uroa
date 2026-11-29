@@ -7,6 +7,7 @@
 import { generateRecords } from "./records-generator.mjs";
 import { codecDirections } from "./codec-directions.mjs";
 import { generateUploads } from "./upload-generator.mjs";
+import { generateWireCommands } from "./wire-commands-generator.mjs";
 export function generateWire(root) {
     const option = (item, name, fallback) => item.options?.[`(uroa.${name})`] ?? fallback;
     const types = [root.lookup("uroa.wire"), root.lookup("uroa.device")].flatMap(space => space.nestedArray)
@@ -162,8 +163,9 @@ export function encode${name}(packet: Wire${name}, tail?: Uint8Array): Uint8Arra
     const records = generateRecords(root, layouts, types);
     const uploads = generateUploads(types, layouts, values);
     const replies = generateReplies(types, layouts, defaults, option, values);
-    return { ts: ts + records.ts + uploads.ts + replies.ts,
-        cppHeader: cppHeader + records.cppH + uploads.cppHeader + replies.cppHeader, cpp: cpp + records.cpp + replies.cpp };
+    const commands = generateWireCommands(root, layouts, defaults, modes, values, uploads.bindings);
+    return { ts: ts + records.ts + uploads.ts + replies.ts + commands.ts,
+        cppHeader: cppHeader + records.cppH + uploads.cppHeader + replies.cppHeader + commands.cppHeader, cpp: cpp + records.cpp + replies.cpp };
 }
 
 /** 宣言した対応キー・完了条件から照合を生成し、返信の定数を機能側へ重複記述しない。 */

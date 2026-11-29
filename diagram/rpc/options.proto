@@ -106,6 +106,17 @@ message ReplyBinding {
     bool reject_mismatch = 7; // Eventの旧nonceは待たずに失効として拒否する。
 }
 
+// 既存wire窓口のservice/rpc。実行状態は所有者に残し、要求の組立て・形式検査・振分けを生成する。
+message WireService {
+    string header = 1;
+    string operations = 2;
+}
+message WireCall {
+    repeated string operations = 1;
+    bool program = 2; // 現在のコード世代を必要とする操作。Queryだけはrevision=0。
+    string upload = 3; // 既存upload接続表の名前。操作を再定義せず同じBEGIN/DATA/COMMITを使う。
+}
+
 // 生成時だけ使う属性。Protocol Buffersのシリアライズは通信に使わない。
 extend google.protobuf.FileOptions {
     uint32 api_version = 51001;
@@ -141,6 +152,7 @@ extend google.protobuf.FieldOptions {
 extend google.protobuf.ServiceOptions {
     uint32 service_id = 51301;
     string scope = 51302;
+    WireService wire_service = 51303;
 }
 extend google.protobuf.MethodOptions {
     uint32 method_id = 51401;
@@ -153,6 +165,7 @@ extend google.protobuf.MethodOptions {
     string subscription = 51408;
     CommandBinding command = 51409;
     TransportRoute route = 51410;
+    WireCall wire_call = 51411;
 }
 extend google.protobuf.EnumValueOptions {
     string result_message = 51501;

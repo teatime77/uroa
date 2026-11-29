@@ -11,6 +11,8 @@ import "options.proto";
 // DebugEventのsizeはPausedでSnapshot長、非Pausedで命令数。pcは非PausedのPC、Pausedでは0。stop_idはError時に失敗PC。
 // Snapshotのpayloadはタグ別の生ビット。GC参照の本体・アドレスを送信する変更はしない。
 // Snapshotのチャンク選択はResultのvalue=位置、extra=長さを照合してからDataを読み、最終領域へ1回コピーする。
+// Debug serviceから要求の組立てとC++の形式検査・振分けを生成する。begin/currentProgramで所有者の受付を確認する。
+// PC転送の詳細形式は共通WireUpload、停止ID・PC・VM操作は型付きの機能ハンドラーが確認する。
 // 分割反復とACK後のData読取りはwire-transfer.ts、停止ID・世代・公開前の全体確認はdebug-protocol.tsが担当する。
 // Registryは4バイトヘッダーとnative配置だけ。動的署名ハッシュを生成・送信・照合しない。
 // ts_codec/cpp_codecは必要な方向だけを列挙する。TSのwriteは既存領域、encodeは最終フレームを作る。
@@ -217,6 +219,7 @@ message DebugData {
 }
 
 message DebugChunk {
+    option (uroa.ts_codec) = "encode";
     option (uroa.cpp_codec) = "decode";
     option (uroa.extended_codec) = true;
     uint32 version = 1 [(uroa.bits) = 8, (uroa.wire_default) = 2];
@@ -228,6 +231,7 @@ message DebugChunk {
 }
 
 message DebugExecute {
+    option (uroa.ts_codec) = "encode";
     option (uroa.cpp_codec) = "decode";
     option (uroa.extended_codec) = true;
     uint32 version = 1 [(uroa.bits) = 8, (uroa.wire_default) = 2];
@@ -438,13 +442,6 @@ message DeviceServo {
     uint32 mode = 3 [(uroa.bits) = 8, (uroa.max_value) = 1];
 }
 
-message DebugChunkBody {
-    option (uroa.ts_codec) = "encode";
-    option (uroa.extended_codec) = true;
-    uint32 stop_id = 1 [(uroa.bits) = 32];
-    uint32 offset = 2 [(uroa.bits) = 32];
-}
-
 // 一覧は版・件数なし、Telemetryはversion 3ヘッダー後に登録順のレコード列。
 message DeviceInfoRecords {
     option (uroa.ts_codec) = "write";
@@ -516,3 +513,26 @@ message SnapshotBody {
 }
 // BLE設定の累積JSONは383バイトまで。ブラウザは既定MTUでも送れる19バイトずつに分割する。
 message ProvisionBody { ProvisionFrame header = 1; bytes json_utf8 = 2 [(uroa.max_length) = 383]; }
+
+// 既存の専用窓口の接続。通常指令のuroa.device.Debugとは別の内部サービス。
+service Debug {
+    option (uroa.wire_service) = { header: "DebugHeader" operations: "DebugOperation" };
+    rpc Query(DebugHeader) returns (DebugResult) {
+        option (uroa.wire_call) = { operations: "Query" };
+    }
+    rpc Chunk(DebugChunk) returns (DebugResult) {
+        option (uroa.wire_call) = { operations: "Chunk" program: true };
+    }
+    rpc Clear(DebugHeader) returns (DebugResult) {
+        option (uroa.wire_call) = { operations: "Clear" program: true };
+    }
+    rpc Execute(DebugExecute) returns (DebugResult) {
+        option (uroa.wire_call) = { operations: ["Continue", "Over", "In", "Out"] program: true };
+    }
+    rpc Breakpoints(DebugFrame) returns (DebugResult) {
+        option (uroa.wire_call) = { upload: "Breakpoints" program: true };
+    }
+    rpc Points(DebugFrame) returns (DebugResult) {
+        option (uroa.wire_call) = { upload: "Points" program: true };
+    }
+}
