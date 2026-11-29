@@ -1,7 +1,8 @@
 /**
  * .protoから生成したuploadLayoutsを使う、コード・PC一覧の共通段階転送と結果待ち。
  * BEGIN/DATA/COMMIT、位置・受付数の照合、失敗時の中断をここへまとめる。
- * ヘッダーのID・世代・連番、コード検証後の開始は各所有者が扱う。CRCと自動再送は持たない。
+ * 結果照合は生成したaccept関数、ヘッダーのID・世代・連番と検証後の開始は各所有者が扱う。
+ * 受信無進捗・結果待ち・Read間隔は生成した接続表に従う。CRCと自動再送は持たない。
  * 本体は借用し、送信用の最終フレームだけを生成codecが確保する。
  */
 import { uploadLayouts } from "./device-wire.generated";
@@ -51,8 +52,8 @@ export async function uploadWire(bytes: Uint8Array, frameLength: number, layout:
 
 /** Readの最新値が対象要求の結果になるまで待つ。Writeは再送せず、期限・取消は一箇所で扱う。 */
 export async function waitWireResult<T>(read: () => Promise<DataView>, accept: (view: DataView) => T | undefined,
-    check: () => void, timeoutMs: number, intervalMs: number): Promise<T> {
-    const deadline = performance.now() + timeoutMs;
+    check: () => void, layout: UploadLayout): Promise<T> {
+    const deadline = performance.now() + layout.replyTimeoutMs;
     while (performance.now() < deadline) {
         check();
         const view = await read();
@@ -61,7 +62,7 @@ export async function waitWireResult<T>(read: () => Promise<DataView>, accept: (
         if (result !== undefined) {
             return result;
         }
-        await new Promise<void>(resolve => setTimeout(resolve, intervalMs));
+        await new Promise<void>(resolve => setTimeout(resolve, layout.pollIntervalMs));
     }
     throw new Error("通信結果がタイムアウトしました。");
 }

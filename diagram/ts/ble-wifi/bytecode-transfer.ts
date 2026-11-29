@@ -2,22 +2,21 @@
  * Python一括転送version=3の中心契約。バイナリversion=7だけを扱う。形式はpython/bytecode.tsを参照する。
  * control-connection.tsがキュー・期限・計測、device-connection.tsが所有権・表示・監視、
  * python-block.tsが同一生成のコードとPC一覧、ESP32のbytecode_receiver.cppが検証、main.cppが開始を担当する。
- * フレーム・Bundle・Resultと転送の接続表はwire.protoから生成し、段階転送・結果待ちはwire-transfer.tsを共有する。
+ * フレーム・Bundle・Resultと転送接続表はwire.protoから生成する。
+ * 段階転送・結果待ちはwire-transfer.ts、結果照合・返信の定数は生成処理へ委譲する。
  * 通信CRCと再送は持たず、連番・位置・確定結果と開始順序を管理する。
  * Receiptは同じ接続のprogramRevisionと長さを保持し、コードのハッシュは持たない。
  */
 import { uploadWire, waitWireResult } from "./wire-transfer";
 import * as wire from "./device-wire.generated";
+import { rpcMethods } from "./device-rpc.generated";
 import { bytecodeHeaderLength, bytecodeMaxLength, bytecodeVersion } from "../python/bytecode.js";
 
 /** 一括転送の上限。BLEの実サイズはResultから決定する。 */
 export const bytecodeTransfer = {
     version: wire.wireDefaults.TransferHeader.version, maxLength: bytecodeMaxLength,
     packetLength: wire.wireLayouts.TransferHeader.byteLength + wire.wireLimits.ProgramFrame.payload,
-    resultLength: wire.wireLayouts.TransferResult.byteLength,
-    timeoutMs: 2500,
-    commit: wire.wireValues.TransferOperation.Commit,
-    ready: wire.wireValues.TransferState.Ready, started: wire.wireValues.TransferState.Started,
+    timeoutMs: rpcMethods["program.upload"].ioTimeoutMs,
 } as const;
 
 /** 配送経路。packetLengthは現在の接続で利用できる上限。 */
@@ -173,25 +172,13 @@ export async function uploadBytecode(
     await uploadWire(bundle, frameLength, wire.uploadLayouts.Program, send, check, (sent, phase) => {
         report(Math.max(0, Math.min(bytes.byteLength, sent - wire.wireLayouts.BundleHeader.byteLength)), phase, phase === "validating");
     });
-    return waitWireResult(() => run(() => channel.readResult()), reply => {
-        const result = wire.readTransferResult(reply);
-        if (reply.byteLength !== bytecodeTransfer.resultLength || result.version !== bytecodeTransfer.version) {
-            throw new Error("一括転送Resultが不正です。ファームウェアを更新してください。");
-        }
-        if (result.transfer === transferId) {
-            const code = result.code;
-            if (code !== wire.wireValues.TransferCode.Ok) {
-                throw new Error(`ESP32のPython転送: ${wire.wireMessages.TransferCode[code] ?? `code=${code}`}`);
-            }
-            const expected = deployment?.start ? bytecodeTransfer.started : bytecodeTransfer.ready;
-            if (result.state === expected && result.op === bytecodeTransfer.commit) {
-                if (result.received !== bundle.length || result.revision === 0) {
-                    throw new Error("ESP32のPython保持結果が一致しません。");
-                }
-                report(bytes.byteLength, "complete", true);
-                return { byteLength: bytes.byteLength, revision: result.revision };
-            }
-        }
-        return undefined;
-    }, check, 10000, 20);
+    const expected = {
+        transfer: transferId, op: wire.uploadLayouts.Program.commit,
+        state: deployment?.start ? wire.wireValues.TransferState.Started : wire.wireValues.TransferState.Ready,
+        received: bundle.length,
+    };
+    const result = await waitWireResult(() => run(() => channel.readResult()),
+        reply => wire.acceptTransferResult(reply, expected), check, wire.uploadLayouts.Program);
+    report(bytes.byteLength, "complete", true);
+    return { byteLength: bytes.byteLength, revision: result.revision };
 }

@@ -161,5 +161,53 @@ export function encode${name}(packet: Wire${name}, tail?: Uint8Array): Uint8Arra
             "        }"] : []), ""]), "    }", "}", ""].join("\n");
     const records = generateRecords(root, layouts, types);
     const uploads = generateUploads(types, layouts, values);
-    return { ts: ts + records.ts + uploads.ts, cppHeader: cppHeader + records.cppH + uploads.cppHeader, cpp: cpp + records.cpp };
+    const replies = generateReplies(types, layouts, defaults, option, values);
+    return { ts: ts + records.ts + uploads.ts + replies.ts,
+        cppHeader: cppHeader + records.cppH + uploads.cppHeader + replies.cppHeader, cpp: cpp + records.cpp + replies.cpp };
+}
+
+/** 宣言した対応キー・完了条件から照合を生成し、返信の定数を機能側へ重複記述しない。 */
+function generateReplies(types, layouts, defaults, option, values) {
+    const ts = [];
+    const cppHeader = ["namespace uroa {", "    namespace wire {"];
+    const cpp = ["namespace uroa {", "    namespace wire {"];
+    for (const type of types) {
+        const spec = type.parsedOptions?.find(entry => entry["(uroa.reply)"])?.["(uroa.reply)"];
+        if (!spec) {
+            continue;
+        }
+        const name = type.name;
+        const layout = layouts[name];
+        const list = key => spec[key] === undefined ? [] : Array.isArray(spec[key]) ? spec[key] : [spec[key]];
+        const resultEnum = option(type, "result_enum");
+        if (!values[resultEnum] || values[resultEnum].Ok !== 0 || ["correlate", "wait", "confirm", "nonzero"].some(key =>
+            list(key).some(field => !layout.fields.some(item => item.name === field && !item.bytes)))) {
+            throw new Error(`replyのフィールドまたは結果enumが不正: ${name}`);
+        }
+        const pick = fields => `Pick<Wire${name}, ${fields.map(field => JSON.stringify(field)).join(" | ")}>`;
+        const different = (fields, optional = false) => fields.map(field => `${optional ? `expected.${field} !== undefined && ` : ""}result.${field} !== expected.${field}`).join(" || ");
+        const invalid = [`result.version !== ${defaults[name].version}`, ...type.fieldsArray.flatMap(field => {
+            const fixed = option(field, "fixed_value");
+            const max = option(field, "max_value");
+            return [...(fixed === undefined ? [] : [`result.${field.name} !== ${fixed}`]), ...(max === undefined ? [] : [`result.${field.name} > ${max}`])];
+        })];
+        ts.push("/** 宣言した結果形式・対応・完了を照合する。別要求と処理途中はundefinedを返す。 */",
+            `export function accept${name}(view: DataView, expected: ${pick([...list("correlate"), ...list("wait")])}${list("confirm").length ? ` & Partial<${pick(list("confirm"))}>` : ""}): Wire${name} | undefined {`,
+            `    if (view.byteLength !== ${layout.byteLength}) {`, '        throw new Error("通信結果の長さが不正です。");', "    }",
+            `    const result = read${name}(view);`, `    if (${invalid.join(" || ")}) {`, '        throw new Error("通信結果の形式が不正です。");', "    }",
+            `    if (${different(list("correlate"))}) {`, "        return undefined;", "    }",
+            "    if (result.code !== 0) {", `        throw new Error(\`通信結果: \${wireMessages.${resultEnum}[result.code] ?? \`code=\${result.code}\`}\`);`, "    }",
+            ...(list("wait").length ? [`    if (${different(list("wait"))}) {`, "        return undefined;", "    }"] : []),
+            ...(list("confirm").length || list("nonzero").length ? [`    if (${[different(list("confirm"), true), ...list("nonzero").map(field => `result.${field} === 0`)].filter(Boolean).join(" || ")}) {`, '        throw new Error("通信結果の確定値が一致しません。");', "    }"] : []),
+            "    return result;", "}");
+        const inputs = layout.fields.filter(field => defaults[name][field.name] === undefined);
+        const args = inputs.map(field => `${field.signed ? "int" : "uint"}${field.length * 8}_t ${field.name}`);
+        const signature = `${name} make${name}(${args.join(", ")})`;
+        const docs = ["        /**", `         * @brief ${name}の返信を作る。版・予約領域は生成定義で埋め、未開始の値は省略時0。`,
+            ...inputs.map(field => `         * @param ${field.name} 機能側が確定した値。`), "         * @return 符号化する返信。", "         */"];
+        cppHeader.push(...docs, `        ${name} make${name}(${args.map(arg => `${arg} = 0`).join(", ")});`);
+        cpp.push(...docs, `        ${signature} {`, `            return {${layout.fields.map(field => defaults[name][field.name] ?? field.name).join(", ")}};`, "        }");
+    }
+    return { ts: "\n" + ts.join("\n") + "\n", cppHeader: cppHeader.concat("    }", "}", "").join("\n"),
+        cpp: cpp.concat("    }", "}", "").join("\n") };
 }

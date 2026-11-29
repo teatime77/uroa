@@ -1,5 +1,19 @@
 # ビルドと回帰テスト
 
+## 通信簡略化4-A：結果照合・返信・期限の生成接続（2026-11-29）
+
+[段階別計画](diagram/python/rpc-implementation-plan.md)の4-Aの残作業を実施した。[wire.proto](../diagram/rpc/wire.proto)の宣言から、コード転送・デバッグの結果照合とESP32の返信生成を追加した。機能側の個別照合を削除し、受信無進捗・結果待ち・Read間隔も生成した接続表へ集約した。単一I/Oの期限とPC転送の上限は既存の生成定義を参照する。仕様は生成元と担当ソースコメントを参照する。
+
+```powershell
+node diagram/rpc/generate.mjs --esp32
+node diagram/rpc/generate.mjs --check --esp32
+npm.cmd run verify
+```
+
+13生成物の照合、型・公開ビルド・成果物確認が成功した（Vite 18.50秒、92 WebGPU資産）。game import混在2件とBinaryenのNode分岐外部化の既存警告は継続。既存TS 25配置・C++ 28配置を変更前と静的に照合し、全長・フィールド位置は同一だった。値を実行して比較する試験は行っていない。Emscripten 4.0.23の共通VM再ビルドも成功し、配布JS／Wasm／assets.jsonに差分はなかった。ESP32の結果・コマンドは[別リポジトリーの記録](../../esp32/docs/build-and-test.md)を参照する。
+
+今回区間の保守対象は7,068→7,031行、生成器・定義を含む手書き総量は9,411→9,439行（28行増加）。4-A着手前からは7,232→7,031行、総量9,520→9,439行で81行減少した。4-Aを実装・静的確認・ビルドまで完了とし、生成化1の8,191行を下回る全体目標は未達として残す。テストの作成・実行、ブラウザ操作・実BLE／Wi-Fi・Upload・実機は未確認。4-B・Future・配列・Python RPCのWi-Fi配送は未着手。
+
 ## 通信簡略化4-A：共通段階転送への接続（2026-11-29）
 
 [段階別計画](diagram/python/rpc-implementation-plan.md)の4-Aを継続した。コード・行PC・ステップPCの接続表を`.proto`から生成し、共通段階送信・結果Read待ちとESP32の共通受信領域へ接続した。ブラウザの詳細検証の重複と内部コピーを削除し、採用前の詳細検証はESP32へ集約した。仕様は[wire.proto](../diagram/rpc/wire.proto)と[共通転送](../diagram/ts/ble-wifi/wire-transfer.ts)等のソースコメントを参照する。

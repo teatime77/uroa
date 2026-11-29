@@ -15,6 +15,8 @@ import "options.proto";
 // 版・番号・最大長は生成定義を直接参照する。bytecode命令・値タグとGCの意味はVM側の契約に従う。
 // uploadは段階・固定領域・位置単位を両側へ生成する。wire-transfer.tsが送信順序、
 // ESP32のwire_upload.cppが受信領域を担当し、世代・要求ID・検証後開始は各所有者が担当する。
+// replyは結果の対応・完了待ち・確定値照合と返信の定数を生成する。Queryの世代照合は省略可能。
+// Uploadの期限は受信無進捗・結果待ち・Read間隔を区別する。入出力API一回の期限は共通通信層が担当する。
 
 // 通信番号はこの列挙を正本とする。生成物はEnumName_接頭辞を除いた名前空間へ配置する。
 enum TransferOperation {
@@ -127,6 +129,7 @@ message TransferHeader {
         begin: "Begin" data: "Data" commit: "Commit" abort: "Abort"
         begin_packet: "TransferHeader" size_field: "position"
         data_packet: "TransferHeader" offset_field: "position" unit_bytes: 1
+        receive_timeout_ms: 15000 reply_timeout_ms: 10000 poll_interval_ms: 20
     };
     option (uroa.ts_codec) = "encode";
     option (uroa.cpp_codec) = "decode";
@@ -139,6 +142,8 @@ message TransferHeader {
 }
 
 message TransferResult {
+    option (uroa.result_enum) = "TransferCode";
+    option (uroa.reply) = { correlate: "transfer" wait: ["op", "state"] confirm: "received" nonzero: "revision" };
     option (uroa.ts_codec) = "decode";
     option (uroa.cpp_codec) = "encode,decode";
     option (uroa.extended_codec) = true;
@@ -150,7 +155,7 @@ message TransferResult {
     uint32 state = 6 [(uroa.bits) = 8];
     uint32 received = 7 [(uroa.bits) = 32];
     uint32 revision = 8 [(uroa.bits) = 32];
-    uint32 reserved = 9 [(uroa.bits) = 32]; // 常に0。既存の20バイトRead枠を維持する。
+    uint32 reserved = 9 [(uroa.bits) = 32, (uroa.wire_default) = 0]; // 常に0。既存の20バイトRead枠を維持する。
 }
 
 message BundleHeader {
@@ -172,6 +177,7 @@ message DebugHeader {
         commit: ["Commit", "PointsCommit"] abort: "Clear"
         begin_packet: "DebugBegin" size_field: "count"
         data_packet: "DebugData" offset_field: "index" unit_bytes: 2 acknowledge_each: true
+        receive_timeout_ms: 5000 reply_timeout_ms: 2500 poll_interval_ms: 8
     };
     option (uroa.ts_codec) = "encode";
     option (uroa.cpp_codec) = "decode";
@@ -222,6 +228,8 @@ message DebugExecute {
 }
 
 message DebugResult {
+    option (uroa.result_enum) = "DebugCode";
+    option (uroa.reply) = { correlate: ["request", "op"] confirm: "revision" };
     option (uroa.ts_codec) = "decode";
     option (uroa.cpp_codec) = "encode";
     option (uroa.extended_codec) = true;
@@ -229,8 +237,8 @@ message DebugResult {
     uint32 op = 2 [(uroa.bits) = 8];
     uint32 request = 3 [(uroa.bits) = 16];
     uint32 code = 4 [(uroa.bits) = 8];
-    uint32 state = 5 [(uroa.bits) = 8];
-    uint32 reserved = 6 [(uroa.bits) = 16];
+    uint32 state = 5 [(uroa.bits) = 8, (uroa.max_value) = 5];
+    uint32 reserved = 6 [(uroa.bits) = 16, (uroa.wire_default) = 0, (uroa.fixed_value) = 0];
     uint32 revision = 7 [(uroa.bits) = 32];
     uint32 value = 8 [(uroa.bits) = 32];
     uint32 extra = 9 [(uroa.bits) = 32];

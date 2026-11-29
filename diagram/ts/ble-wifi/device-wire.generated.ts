@@ -250,7 +250,8 @@ export const wireDefaults = {
         "version": 3
     },
     "TransferResult": {
-        "version": 3
+        "version": 3,
+        "reserved": 0
     },
     "BundleHeader": {
         "signature": 844255317,
@@ -272,7 +273,8 @@ export const wireDefaults = {
         "version": 2
     },
     "DebugResult": {
-        "version": 2
+        "version": 2,
+        "reserved": 0
     },
     "DebugEvent": {
         "version": 3
@@ -307,6 +309,11 @@ export const wireDefaults = {
 } as const;
 
 export const wireBounds = {
+    "DebugResult": {
+        "state": {
+            "max_value": 5
+        }
+    },
     "DeviceServo": {
         "channel": {
             "max_value": 15
@@ -1189,6 +1196,10 @@ export interface WireRecordLocation {
 
 }
 
+export function validDebugResult(packet: WireDebugResult): boolean {
+    return (packet.state <= 5) && (packet.reserved === 0);
+}
+
 export function validDeviceServo(packet: WireDeviceServo): boolean {
     return (packet.channel <= 15) && (packet.mode <= 1);
 }
@@ -1300,7 +1311,10 @@ export const uploadLayouts = {
         "sizeOffset": 6,
         "offsetOffset": 6,
         "unitBytes": 1,
-        "acknowledgeEach": false
+        "acknowledgeEach": false,
+        "receiveTimeoutMs": 15000,
+        "replyTimeoutMs": 10000,
+        "pollIntervalMs": 20
     },
     "Breakpoints": {
         "begin": 1,
@@ -1313,7 +1327,10 @@ export const uploadLayouts = {
         "sizeOffset": 8,
         "offsetOffset": 8,
         "unitBytes": 2,
-        "acknowledgeEach": true
+        "acknowledgeEach": true,
+        "receiveTimeoutMs": 5000,
+        "replyTimeoutMs": 2500,
+        "pollIntervalMs": 8
     },
     "Points": {
         "begin": 7,
@@ -1326,6 +1343,53 @@ export const uploadLayouts = {
         "sizeOffset": 8,
         "offsetOffset": 8,
         "unitBytes": 2,
-        "acknowledgeEach": true
+        "acknowledgeEach": true,
+        "receiveTimeoutMs": 5000,
+        "replyTimeoutMs": 2500,
+        "pollIntervalMs": 8
     }
 } as const;
+
+/** 宣言した結果形式・対応・完了を照合する。別要求と処理途中はundefinedを返す。 */
+export function acceptTransferResult(view: DataView, expected: Pick<WireTransferResult, "transfer" | "op" | "state"> & Partial<Pick<WireTransferResult, "received">>): WireTransferResult | undefined {
+    if (view.byteLength !== 20) {
+        throw new Error("通信結果の長さが不正です。");
+    }
+    const result = readTransferResult(view);
+    if (result.version !== 3) {
+        throw new Error("通信結果の形式が不正です。");
+    }
+    if (result.transfer !== expected.transfer) {
+        return undefined;
+    }
+    if (result.code !== 0) {
+        throw new Error(`通信結果: ${wireMessages.TransferCode[result.code] ?? `code=${result.code}`}`);
+    }
+    if (result.op !== expected.op || result.state !== expected.state) {
+        return undefined;
+    }
+    if (expected.received !== undefined && result.received !== expected.received || result.revision === 0) {
+        throw new Error("通信結果の確定値が一致しません。");
+    }
+    return result;
+}
+/** 宣言した結果形式・対応・完了を照合する。別要求と処理途中はundefinedを返す。 */
+export function acceptDebugResult(view: DataView, expected: Pick<WireDebugResult, "request" | "op"> & Partial<Pick<WireDebugResult, "revision">>): WireDebugResult | undefined {
+    if (view.byteLength !== 20) {
+        throw new Error("通信結果の長さが不正です。");
+    }
+    const result = readDebugResult(view);
+    if (result.version !== 2 || result.state > 5 || result.reserved !== 0) {
+        throw new Error("通信結果の形式が不正です。");
+    }
+    if (result.request !== expected.request || result.op !== expected.op) {
+        return undefined;
+    }
+    if (result.code !== 0) {
+        throw new Error(`通信結果: ${wireMessages.DebugCode[result.code] ?? `code=${result.code}`}`);
+    }
+    if (expected.revision !== undefined && result.revision !== expected.revision) {
+        throw new Error("通信結果の確定値が一致しません。");
+    }
+    return result;
+}

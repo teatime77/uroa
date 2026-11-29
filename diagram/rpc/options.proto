@@ -83,6 +83,18 @@ message UploadBinding {
     string offset_field = 10;
     uint32 unit_bytes = 11;
     bool acknowledge_each = 12;
+    uint32 receive_timeout_ms = 13;
+    uint32 reply_timeout_ms = 14;
+    uint32 poll_interval_ms = 15;
+}
+
+// 対応キーが違うRead値は待ち、waitの不一致は未完了とする。
+// confirmは呼出元が指定した値だけを照合し、nonzeroは確定後に検査する。
+message ReplyBinding {
+    repeated string correlate = 1;
+    repeated string wait = 2;
+    repeated string confirm = 3;
+    repeated string nonzero = 4;
 }
 
 // 生成時だけ使う属性。Protocol Buffersのシリアライズは通信に使わない。
@@ -102,6 +114,7 @@ extend google.protobuf.MessageOptions {
     RecordSet record_set = 51109;
     bool json_codec = 51110;
     UploadBinding upload = 51111;
+    ReplyBinding reply = 51112;
 }
 extend google.protobuf.FieldOptions {
     uint32 bits = 51201;

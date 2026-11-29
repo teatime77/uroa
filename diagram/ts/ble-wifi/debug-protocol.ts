@@ -4,7 +4,8 @@
  * 本ファイルが一覧転送と停止値の復号を行う。PythonのStart時の一覧はbytecode-transfer.tsの一括転送に含める。
  * ESP32のbytecode_debugger.cppがloop()で要求を処理し、bytecode_vm.cppが停止値を作る。
  * 要求・結果・Event・Snapshotの固定領域はwire.protoの生成codecを使う。
- * 段階転送・結果待ちはwire-transfer.tsを共有し、PC・停止ID・所有コードの照合は本ファイルに残す。
+ * 段階転送・結果待ちはwire-transfer.ts、要求・Resultの照合は生成したacceptDebugResultを使う。
+ * PC・停止ID・所有コードの照合は本ファイルに残す。
  */
 import { uploadWire, waitWireResult } from "./wire-transfer";
 import * as wire from "./device-wire.generated";
@@ -16,7 +17,7 @@ import { type BytecodeReceipt } from "./bytecode-transfer";
 export const debugProtocol = {
     version: wire.wireDefaults.DebugHeader.version, eventVersion: wire.wireDefaults.DebugEvent.version,
     snapshotVersion: wire.wireDefaults.SnapshotHeader.version, maxBreakpoints: wire.wireLimits.ProgramBundle.breakpoints,
-    maxSnapshotLength: 256 * 1024, paused: 5, timeoutMs: 2500,
+    maxSnapshotLength: 256 * 1024, paused: 5,
     errors: wire.wireMessages.DebugCode
 } as const;
 
@@ -462,26 +463,10 @@ export class PythonDebugTransport {
                 return this.channel.writeControl(packet);
             };
             await this.run(write);
-            const response = await waitWireResult(() => this.run(() => this.channel.readResult()), reply => {
-                const result = wire.readDebugResult(reply);
-                if (reply.byteLength !== wire.wireLayouts.DebugResult.byteLength || result.version !== debugProtocol.version || result.state > 5
-                    || result.reserved !== 0) {
-                    throw new Error("デバッグ受付結果の形式が不正です。");
-                }
-                if (result.request === id && result.op === op) {
-                    const code = result.code;
-                    if (code !== 0) {
-                        throw new Error(`デバッグ通信: ${debugProtocol.errors[code] ?? `不明な結果 ${code}`}`);
-                    }
-                    const response = { revision: result.revision, value: result.value,
-                        extra: result.extra, data: undefined as Uint8Array | undefined };
-                    if (op !== 4 && response.revision !== revision) {
-                        throw new Error("デバッグ対象のプログラムが変わりました。");
-                    }
-                    return response;
-                }
-                return undefined;
-            }, () => this.check(signal), debugProtocol.timeoutMs, 8);
+            const expected = { request: id, op, ...(op === wire.wireValues.DebugOperation.Query ? {} : { revision }) };
+            const response: wire.WireDebugResult & { data?: Uint8Array } = await waitWireResult(
+                () => this.run(() => this.channel.readResult()), reply => wire.acceptDebugResult(reply, expected),
+                () => this.check(signal), wire.uploadLayouts.Breakpoints);
             if (readData) {
                 const chunk = await this.run(() => this.channel.readData());
                 response.data = new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength).slice();
@@ -509,7 +494,7 @@ export class PythonDebugTransport {
         const values = new DataView(bytes.buffer);
         sorted.forEach((pc, index) => wire.writePc(values, index * 2, { value: pc }));
         const layout = points ? wire.uploadLayouts.Points : wire.uploadLayouts.Breakpoints;
-        await uploadWire(bytes, 20, layout, async (op, position, body) => {
+        await uploadWire(bytes, layout.headerLength + wire.wireLimits.DebugFrame.payload, layout, async (op, position, body) => {
             const ack = await this.request(op, this.revision, body, op === layout.abort ? undefined : signal);
             return ack.value;
         }, () => this.check(signal));

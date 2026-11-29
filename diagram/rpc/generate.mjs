@@ -10,6 +10,7 @@
  * wire.protoの固定領域・種別付きレコードはwire-generator/records-generator、
  * transport.protoのJSON・HTTP経路・転送窓口はjson-generatorから生成する。
  * 段階転送はupload-generatorの接続表から共通手順を使う。追加CRC・自動再送は持たない。
+ * wire-generatorはreply宣言から結果照合・返信の定数を生成し、機能本体へ型付き値を渡す。
  * 認証・セッション世代・VMの状態遷移は既存の通信所有者に残す。
  * 固定値・enum・下限は通常の形式検査へ生成する。C++復号は値を保持し、検査は別関数とする。
  * 既定はWebだけを生成する。--esp32で隣接ESP32のヘッダー・実装も更新・照合する。
