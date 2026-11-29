@@ -16,7 +16,7 @@ import { BLEWifiSetup, RobotWifi, type RobotEndpoint } from "./robot-wifi";
 import { RobotWifiDialog } from "./robot-wifi-dialog";
 import { setCameraProvider } from "../camera/camera-feed";
 import { theEditor } from "../json-util";
-import { DeviceInfoMaxLength, type DeviceTelemetry } from "./device-telemetry";
+import { type DeviceTelemetry } from "./device-telemetry";
 import { ControlConnection, type ControlCallContext } from "./control-connection";
 import { createControlCalls, type ServoControlInvocation, type ProgramControlInvocation } from "./device-control.generated";
 import { BLEControlTransport, type ControlCharacteristic } from "./ble-control-transport";
@@ -174,7 +174,7 @@ export class DeviceConnection {
      */
     private control = new ControlConnection({
         status: data => this.hardwareStatus(data),
-        telemetry: (data, telemetry) => this.sampleChanged(data, telemetry),
+        telemetry: telemetry => this.sampleChanged(telemetry),
         failed: error => this.close("error", error.message),
     });
     /** 更新はsendBytecode()だけが行う。別転送とWi-Fi設定の開始を抑止する。 */
@@ -508,7 +508,7 @@ export class DeviceConnection {
     }
 
     /** 共通層で検証した通知を、登録センサーの全件・順序を照合してから反映する。 */
-    private sampleChanged(value: DataView, telemetry: DeviceTelemetry): void {
+    private sampleChanged(telemetry: DeviceTelemetry): void {
         if (this.state.phase !== "connected" || !this.state.streaming || !this.requestedRate) {
             return;
         }
@@ -522,7 +522,7 @@ export class DeviceConnection {
             }
         }
         for (let index = 0; index < sensors.length; index++) {
-            sensors[index].readStatus(telemetry.time, value, telemetry.records[index].offset);
+            sensors[index].applyDeviceSample(telemetry.time, telemetry.records[index]);
         }
     }
 
@@ -1066,19 +1066,8 @@ export class DeviceConnection {
         const sensors = theEditor.blocks.filter(x => x instanceof FunctionBlock && x.isSensor()) as FunctionBlock[];
         const actuators = theEditor.blocks.filter(x => x instanceof FunctionBlock && x.isActuator() && !sensors.includes(x)) as FunctionBlock[];
         const devices = sensors.concat(actuators);
-        const bytes = new Uint8Array(DeviceInfoMaxLength);
-        let offset = 0;
-        for (const device of devices) {
-            const nextOffset = device.writeDeviceInfo(bytes, offset);
-            if (!Number.isInteger(nextOffset) || nextOffset <= offset || nextOffset > bytes.byteLength) {
-                throw new Error(`機器情報の形式が不正か、上限の${DeviceInfoMaxLength}バイトを超えています。`);
-            }
-            offset = nextOffset;
-        }
-        // 種別0は6軸IMUなので、未使用領域を0で埋めたまま送らない。
-        const payload = bytes.slice(0, offset);
         const generation = this.generation;
-        await this.control.sendDeviceInfo(payload);
+        await this.control.sendDeviceInfo(devices.map(device => device.deviceInfo()));
         if (generation !== this.generation) {
             throw new Error("機器情報の送信を取り消しました。");
         }

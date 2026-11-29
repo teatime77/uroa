@@ -17,6 +17,10 @@ import "options.proto";
 // ESP32のwire_upload.cppが受信領域を担当し、世代・要求ID・検証後開始は各所有者が担当する。
 // replyは結果の対応・完了待ち・確定値照合と返信の定数を生成する。Queryの世代照合は省略可能。
 // Uploadの期限は受信無進捗・結果待ち・Read間隔を区別する。入出力API一回の期限は共通通信層が担当する。
+// 機器登録列は型付き配列から一括生成し、通知列は全件復号・検証済みの値を渡す。
+// ブロックはバイト位置を持たず、FunctionBlock.deviceInfo/applyDeviceSampleで設定と測定値だけを受け渡す。
+// ESP32の一覧復号は生成したreadDeviceInfoRecords、確定・STREAM停止はmain.cppが担当する。
+// 通知のsentinelは全件検証後の値でundefinedへ変換する。Rawのwire型と反映用のValue型を区別する。
 
 // 通信番号はこの列挙を正本とする。生成物はEnumName_接頭辞を除いた名前空間へ配置する。
 enum TransferOperation {
@@ -445,6 +449,7 @@ message DeviceInfoRecords {
     option (uroa.ts_codec) = "write";
     option (uroa.cpp_codec) = "decode";
     option (uroa.record_set) = { tag_field: "deviceType" max_records: 20 max_bytes: 20
+        entry_defaults: { field: "channel" value: 255 }
         variants: { tag: 0 type: "DeviceTag" } variants: { tag: 1 type: "DeviceTag" }
         variants: { tag: 2 type: "DeviceTag" } variants: { tag: 3 type: "DeviceTag" }
         variants: { tag: 128 type: "DeviceServo" } };

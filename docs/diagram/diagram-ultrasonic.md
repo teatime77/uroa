@@ -12,7 +12,7 @@
 
 IMUBlockと距離ブロックは`retainSensorStream(this)`で同じ10Hz STREAMを共有する。距離だけの構成ではIMUの検出を必要としない。どちらかの登録済みブロックが残る間はSTREAMを維持し、最後の利用ブロックを削除するとSTREAM=0を要求する。Wi-Fi切替時の再登録とSTREAMの連携は[device-connection.tsのconnectWifi()](../../diagram/ts/ble-wifi/device-connection.ts)を参照する。サーボを自動有効化する処理は追加していない。
 
-DeviceInfoは登録時の一覧を固定して使う。接続後に追加・コピーしたブロックは「再接続して機器を登録」と表示し、追加しただけでは測定値を受信しない。登録時期と両経路の送信は[device-connection.ts](../../diagram/ts/ble-wifi/device-connection.ts)と[共通登録API](../../diagram/ts/ble-wifi/control-connection.ts)を参照する。削除済みブロックのレコード位置は次の登録まで保持して通知全体の順序を検証するが、そのブロックの出力は更新しない。
+DeviceInfoは登録時の一覧を固定して使う。接続後に追加・コピーしたブロックは「再接続して機器を登録」と表示し、追加しただけでは測定値を受信しない。登録時期と両経路の送信は[device-connection.ts](../../diagram/ts/ble-wifi/device-connection.ts)と[共通登録API](../../diagram/ts/ble-wifi/control-connection.ts)を参照する。削除済みブロックの登録順の枠は次の登録まで保持して通知全体の順序を検証するが、そのブロックの出力は更新しない。
 
 ## 距離レコードと無効値
 

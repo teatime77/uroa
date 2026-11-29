@@ -32,7 +32,7 @@ export const rpcApiVersion = 1;
 
 export const rpcMaxPending = 32;
 
-export const rpcSchemaFingerprint = "e8ad38f53450f2f335601595ae18ab428d7feb6039a43841847f3a61e8e856df";
+export const rpcSchemaFingerprint = "9a97f6e3e84b0580fb045e084d5d25c937bb9afed7498ed5604ed24d7ff91e0f";
 
 
 

@@ -34,7 +34,7 @@ ESP32 VMからブラウザVMを呼び出すRPCは、[段階別実装計画](pyth
 
 diagramとESP32で既存Service内のDeviceInfo UUIDを`f3641406-00b0-4240-ba50-05ca45bf8abc`に揃える。Write with responseで、1回の書込上限は20バイト。Commandのopcodeや10バイト形式とは独立したCharacteristicである。
 
-BLE接続時のINFO応答後に`sendDeviceInfo()`を呼び、`writeDeviceInfo()`が返すセンサー、アクチュエータのレコードを順に連結して送る。IMU6Axis=0・IMU9Axis=1・UltrasonicDistanceSensor=2・Camera=3は種別の1バイト、ServoMotor=128は種別・CH 0〜15・モード（0=角度、1=速度）の3バイト。先頭の版番号や件数は付けず、使用した分だけを送る。末尾の0はIMU6Axisとして解釈されるため、未使用領域を付け足さない。空の図は0バイトで一覧を消去し、20バイト超や不正な書込位置は送信前に拒否する。既存の指令と送信待ち列を共有し、GATT書込は最大2.5秒待つ。
+BLE接続時のINFO応答後に`sendDeviceInfo()`を呼び、各ブロックの`deviceInfo()`が返す型付き設定をセンサー、アクチュエータの順で生成した`encodeDeviceInfoRecords()`へ渡して送る。IMU6Axis=0・IMU9Axis=1・UltrasonicDistanceSensor=2・Camera=3は種別の1バイト、ServoMotor=128は種別・CH 0〜15・モード（0=角度、1=速度）の3バイト。先頭の版番号や件数は付けず、使用した分だけを送る。末尾の0はIMU6Axisとして解釈されるため、未使用領域を付け足さない。空の図は0バイトで一覧を消去し、20バイト超や不正な書込位置は送信前に拒否する。既存の指令と送信待ち列を共有し、GATT書込は最大2.5秒待つ。
 
 ESP32では`Callbacks::deviceInfo`から内容と接続世代を通常指令のキューへコピーし、`loop()`で現在の接続世代・種別・レコード長・サーボCH／モードを検証する。全件が正しい場合だけ受信順の`deviceInfos`・`deviceInfoCount`へ置き換え、STREAMと旧測定を停止する。不正な場合は以前の一覧を保持する。新しい一覧ではSTREAMを再要求する。結果はシリアルの`DeviceInfo accepted`／`DeviceInfo rejected`で確認する。通常のBLE接続・切断、Wi-Fi制御権解除、キュー飽和では一覧を消去する。BLEからWi-Fi制御権を取得するときは一覧を引き継ぐ。機器の存在確認・ドライバー追加・ARM・STREAM開始は行わない。詳細は[現行protocol.md](../../../esp32/app/diagram-control/docs/protocol.md)を参照する。
 
@@ -50,7 +50,7 @@ IMUは種別に続いて加速度x/y/zのi16、角速度x/y/zのi16をlittle end
 
 通知長は`8 + 13 × IMU数 + 3 × 距離数`。距離だけなら11バイト、IMU1個と距離1個なら24バイト。ESP32の通知容量は268バイト、希望ATT MTUは271を維持し、実際には通知長＋3以上の合意MTUを必要とする。IMU1個は最低24、IMU1個と距離1個は最低27。不足時はSTREAMをRANGEエラーで拒否し、必要値をシリアルへ出す。Web BluetoothからMTUを指定する処理・分割通知は追加していない。
 
-`device-telemetry.ts`の`parseDeviceTelemetry()`をBLE・Wi-Fiで共有する。版・全長・最大20件・種別・レコード長・距離範囲を検査し、`sampleChanged()`で接続時のDeviceInfoの件数・順序も全件照合してから各ブロックの`readStatus(time, data, offset)`へ渡す。不正な通知はポートへ部分反映せず接続エラーにする。IMUだけの通知のバイト形式は維持する。
+`device-telemetry.ts`の`parseDeviceTelemetry()`をBLE・Wi-Fiで共有する。版・全長・最大20件・種別・レコード長・距離範囲を検査し、`sampleChanged()`で接続時のDeviceInfoの件数・順序も全件照合してから各ブロックの`applyDeviceSample(time, sample)`へ型付きの測定値を渡す。距離の未測定値は生成処理で`undefined`にし、ブロックはバイト列を再読取りしない。不正な通知はポートへ部分反映せず接続エラーにする。IMUだけの通知のバイト形式は維持する。
 
 IMUBlockと距離ブロックは`retainSensorStream(this)`で共有10Hz STREAMを利用し、最後の登録済み利用者を削除するとSTREAM=0を要求する。距離だけの場合はIMUの検出フラグを必要としない。接続後の追加・コピーではDeviceInfoを自動更新せず、「再接続して機器を登録」と表示する。削除済みレコードの位置は次の登録まで保持するが、削除したブロックの出力は更新しない。切断・計測停止・0xFFFFでは距離の出力と接続先入力を消去する。通常のStopは通知を維持する。
 

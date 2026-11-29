@@ -2,6 +2,7 @@
  * データを受け渡すブロックと、入力・カメラ・計算ブロックを実装する。ポート接続はport.ts、配置と操作はcanvas.ts、実行の停止はruntime.tsが担当する。
  */
 import { wireValues } from "./ble-wifi/device-wire.generated";
+import type { DeviceRegistration, DeviceTelemetryRecord } from "./ble-wifi/device-telemetry";
 ///<reference path="ui.ts" />
 
 import { assert, msg, MyError, sum, Vec2 } from "@i18n";
@@ -480,33 +481,19 @@ export abstract class FunctionBlock extends Block {
     }
 
     /**
-     * DeviceInfo用の機器種別を書き込み、次の書込み位置を返す。
-     *
-     * @param bytes 読み書きするバイト列。
-     * @param offset バイト列内の開始位置。
+     * 機器の設定値を返す。登録バイト列の生成は通信側へ委譲する。
+     * センサーは種別だけ、追加設定を持つアクチュエーターは派生側で値を補う。
      */
-    writeDeviceInfo(bytes : Uint8Array, offset : number) : number {
-        throw new MyError();
+    deviceInfo(): DeviceRegistration {
+        return { deviceType: this.deviceType! };
     }
 
     /**
-     * この機能ブロックの通常指令を書き込むための派生型向け入口。
-     *
-     * @param bytes 読み書きするバイト列。
-     * @param offset バイト列内の開始位置。
-     */
-    writeCommand(bytes : Uint8Array, offset : number) : number {
-        throw new MyError();
-    }
-
-    /**
-     * Telemetry内のセンサーレコードを読み取り、次のレコード位置を返す。
+     * 全件復号・検証と登録順の照合が済んだ測定値を反映する。バイト列の再読取りは行わない。
      * @param time 機器起動後の経過時間。単位はミリ秒。
-     * @param data Telemetry全体のバイナリ。
-     * @param offset このセンサーのレコード開始位置。
-     * @returns 次のレコードの開始位置。
+     * @param sample 登録されたセンサー型の値。
      */
-    readStatus(time: number, data: DataView, offset: number): number {
+    applyDeviceSample(time: number, sample: DeviceTelemetryRecord): void {
         throw new MyError();
     }
 

@@ -4,7 +4,8 @@
  * device-connection.tsは接続UI・機器登録・ブロックへの状態反映を担当し、本層へ通信経路を渡す。
  * ESP32の対応する配送・接続照合はapp/diagram-control/src/control_transport.cpp。
  * Command/Status v1、Telemetry v3のバイト形式と既存UUID・HTTP形式は変更しない。
- * 機器一覧・Python転送・VM指令・デバッグを両経路へ配送する。カメラ画像は本層を通さない。
+ * 機器一覧・Python転送・VM指令・デバッグを両経路へ配送する。機器登録の一括生成と通知の全件復号も生成処理へ委譲する。
+ * カメラ画像は本層を通さない。
  * RPCはBLE専用の遅延窓口を用意する。各GATT操作は通常指令と同じ待ち列で直列化する。
  * 操作番号・Command符号化・Status復号/形式検査はdevice.protoから生成する。
  * 要求の単位・符号・優先度・期限・Status結果はdevice-control.generated.tsから渡す。
@@ -12,12 +13,13 @@
  * 待ち列は32件まで。満杯時のSTOPは未開始の通常操作を1件取り消して場所を確保する。
  * 全件が優先操作なら混雑を返す。GATTを並行実行せず、切断時に未開始操作を失効させる。
  */
-import { DeviceInfoMaxLength, parseDeviceTelemetry, type DeviceTelemetry } from "./device-telemetry";
+import { parseDeviceTelemetry, type DeviceTelemetry, type DeviceRegistration } from "./device-telemetry";
 import { bytecodeTransfer, checkBytecodeTransfer, uploadBytecode, type BytecodeChannel, type BytecodeReceipt, type BytecodeProgress, type BytecodeDeployment } from "./bytecode-transfer";
 import type { DebugChannel } from "./debug-protocol";
 import type { RpcChannel } from "./rpc-protocol";
-import { packetLayouts, rpcMaxPending, type StatusPacket } from "./device-rpc.generated";
+import { packetLayouts, rpcMaxPending, rpcMethods, type StatusPacket } from "./device-rpc.generated";
 import { decodeStatusPacket } from "./device-rpc-codec.generated";
+import { encodeDeviceInfoRecords } from "./device-wire.generated";
 import { createInternalControlCalls, controlMaxSequence } from "./device-control.generated";
 import { RpcCode, RpcError, type RpcCallOptions } from "./rpc-client";
 
@@ -89,9 +91,9 @@ interface ControlCallbacks {
     /**
      * 全件検証済みのセンサー通知を所有元へ渡す。
      *
-     * @param data 初期属性または処理対象のデータ。
+     * @param telemetry 全件復号・検証済みの値。ブロックへバイト列を渡さない。
      */
-    telemetry(data: DataView, telemetry: DeviceTelemetry): void;
+    telemetry(telemetry: DeviceTelemetry): void;
     /**
      * 現在の通信経路の失敗を所有元へ通知する。
      */
@@ -444,8 +446,9 @@ export class ControlConnection {
 
     /**
      * 機器一覧を現在の通信経路へ送り、書込みを最大2.5秒待つ。
-     * device-connection.tsがセンサー→アクチュエータの順で作った0〜20バイトをコピーする。
-     * レコード形式はdevice-telemetry.ts、ESP32の内容検証はmain.cppのhandleDeviceInfo()を参照する。
+     * device-connection.tsの型付き設定を、生成したencodeDeviceInfoRecordsでセンサー→アクチュエータ順に符号化する。
+     * 同期処理で所有する0〜20バイトを作り、追加の全体コピーは行わない。
+     * 列の形式検証は生成処理、ESP32の確定はmain.cppのhandleDeviceInfo()が担当する。
      * BLEは既存DeviceInfo Characteristicへresponse付きWriteを行う。
      * Wi-Fiはrobot-wifi.tsの認証済み/device-info（HTTP）またはdevice-info（WebSocket）へ送る。
      * HTTPのaccepted:trueとGATT書込み完了は受付までを表す。専用の内容検証ACKは追加しない。
@@ -453,11 +456,8 @@ export class ControlConnection {
      * 呼出元は書込み後に受信先を更新し、同じ待ち列へ新しいSTREAMを追加する。
      * 取消・期限超過・接続変更では未完了の登録を失効させ、新接続へ適用しない。
      */
-    sendDeviceInfo(input: Uint8Array): Promise<void> {
-        if (input.byteLength > DeviceInfoMaxLength) {
-            throw new RpcError(RpcCode.InvalidArgument, `機器情報は${DeviceInfoMaxLength}バイト以内で送信してください。`);
-        }
-        const bytes = input.slice();
+    sendDeviceInfo(registrations: readonly DeviceRegistration[]): Promise<void> {
+        const bytes = encodeDeviceInfoRecords(registrations);
         const transport = this.transport;
         const generation = this.generation;
         const check = () => {
@@ -472,7 +472,7 @@ export class ControlConnection {
                 const timeout = new Promise<never>((_, reject) => {
                     timer = setTimeout(() => {
                         reject(new RpcError(RpcCode.DeadlineExceeded, "機器情報の書き込みがタイムアウトしました。"));
-                    }, 2500);
+                    }, rpcMethods["device.register"].ioTimeoutMs);
                 });
                 await Promise.race([transport!.writeDeviceInfo(bytes), timeout]);
                 check();
@@ -502,8 +502,7 @@ export class ControlConnection {
             }
             const packetKind = kind ?? (data.getUint8(0) === packetLayouts.StatusPacket.fixed.version ? "status" : "telemetry");
             if (packetKind === "telemetry") {
-                const telemetry = parseDeviceTelemetry(data);
-                this.callbacks.telemetry(data, telemetry);
+                this.callbacks.telemetry(parseDeviceTelemetry(data));
                 return;
             }
             const status = decodeStatusPacket(data);

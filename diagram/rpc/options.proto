@@ -28,12 +28,18 @@ message RecordVariant {
     uint32 tag = 1;
     string type = 2;
 }
+// 列を共通の値型へ復号する際、そのレコードに存在しないフィールドへ入れる値。
+message RecordFieldDefault {
+    string field = 1;
+    uint32 value = 2;
+}
 message RecordSet {
     string header = 1;
     string tag_field = 2;
     repeated RecordVariant variants = 3;
     uint32 max_records = 4;
     uint32 max_bytes = 5;
+    repeated RecordFieldDefault entry_defaults = 6;
 }
 message TransportRoute {
     string path = 1;

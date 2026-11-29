@@ -2,11 +2,11 @@
  * ESP32の距離通知をmmの数値へ変換する。未測定・失敗・切断時の出力はundefinedにする。
  * 接続状態・共有STREAMはdevice.protoから生成したRPC購読APIを使う。
  */
-import * as wire from "../ble-wifi/device-wire.generated";
+import type { DistanceRecordValue } from "../ble-wifi/device-wire.generated";
 import { Vec2 } from "@i18n";
 import { DeviceType, FunctionBlock, registerFunctionBlock } from "../block";
 import { diagramDevice, type DeviceConnectionState } from "../ble-wifi/device-connection";
-import { InvalidDistanceMm, MaxDistanceMm, MinDistanceMm, UltrasonicRecordLength } from "../ble-wifi/device-telemetry";
+import { MinDistanceMm, MaxDistanceMm } from "../ble-wifi/device-telemetry";
 import { PortType, theCanvas } from "../diagram_util";
 import { NumberPort } from "../port";
 import type { Attr } from "../ui";
@@ -48,48 +48,38 @@ export class UltrasonicDistanceSensorBlock extends FunctionBlock {
     }
 
     /**
-     * DeviceInfoへ種別だけを書き込む。
-     * @param bytes DeviceInfoの出力バッファー。
-     * @param offset 書込位置。
-     * @returns 次の書込位置。
+     * 復号・検証済みの距離をmm単位で反映する。未測定・失敗では出力を消去する。
+     * @param time ESP32起動後のミリ秒。数値出力には含めない。
+     * @param sample 登録順を照合済みの距離値。
      */
-    writeDeviceInfo(bytes: Uint8Array, offset: number): number {
-        return wire.writeDeviceInfoRecordsRecord(new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), offset,
-            { deviceType: this.deviceType! });
-    }
-
-    /**
-     * 種別2と距離mmの3バイトレコードを読み取る。
-     * @param time 通知のESP32 millis。数値出力には含めない。
-     * @param data 検証済みのTelemetry全体。
-     * @param offset 距離レコードの開始位置。
-     * @returns 次のレコード位置。
-     */
-    readStatus(time: number, data: DataView, offset: number): number {
-        const distanceMm = wire.readDistanceRecord(data, offset).distanceMm;
-        this.setDistance(distanceMm === InvalidDistanceMm ? undefined : distanceMm);
-        return offset + UltrasonicRecordLength;
+    applyDeviceSample(time: number, sample: DistanceRecordValue): void {
+        this.applyDistance(sample.distanceMm);
     }
 
     /** 切断・計測停止では古い距離を出力先にも残さない。 */
     private connectionChanged(state: DeviceConnectionState): void {
         if (state.phase !== "connected" || !state.streaming) {
-            this.setDistance(undefined);
+            this.applyDistance(undefined);
         }
         theCanvas?.requestUpdateCanvas();
     }
 
     /**
-     * 有効な距離だけをmm単位で出力し、未測定・失敗では出力を消去する。
-     * @param distanceMm 距離mm。undefinedや範囲外の値は未取得として扱う。
+     * 旧HTTP入口からの距離を検証する。RPC通知の検証と重複させないため、通知はapplyDistanceへ渡す。
+     * @param distanceMm 距離mm、または未取得。範囲外の値も未取得として扱う。
      */
     setDistance(distanceMm: number | undefined): void {
+        const valid = distanceMm !== undefined && Number.isInteger(distanceMm) &&
+            distanceMm >= MinDistanceMm && distanceMm <= MaxDistanceMm;
+        this.applyDistance(valid ? distanceMm : undefined);
+    }
+
+    /** 検証済みの距離・未取得を出力する。削除済み・ツール箱のブロックへ反映しない。 */
+    private applyDistance(distanceMm: number | undefined): void {
         if (this.removed || this.inToolbox) {
             return;
         }
-        const valid = distanceMm !== undefined && Number.isInteger(distanceMm) &&
-            distanceMm >= MinDistanceMm && distanceMm <= MaxDistanceMm;
-        this.outputPort.setPortValue(valid ? distanceMm : undefined);
+        this.outputPort.setPortValue(distanceMm);
         theCanvas?.requestUpdateCanvas();
     }
 

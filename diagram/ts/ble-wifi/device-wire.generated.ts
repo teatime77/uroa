@@ -1186,16 +1186,6 @@ export function readDistanceRecord(view: DataView, offset = 0): WireDistanceReco
     };
 }
 
-/** 検証済みのレコード種別と、元のDataView内の開始位置。 */
-
-export interface WireRecordLocation {
-
-    readonly deviceType: number;
-
-    readonly offset: number;
-
-}
-
 export function validDebugResult(packet: WireDebugResult): boolean {
     return (packet.state <= 5) && (packet.reserved === 0);
 }
@@ -1214,8 +1204,25 @@ export function validDistanceRecord(packet: WireDistanceRecord): boolean {
 
 export const DeviceInfoRecordsLimits = { maxRecords: 20, maxBytes: 20 } as const;
 
+/** バイト位置を含まない、登録情報または全件検証済みの測定値。 */
+export type DeviceInfoRecordsRecord = WireDeviceTag | WireDeviceServo;
+
+/** 型付きの登録情報を上限内で一括生成する。未使用の0は送信しない。 */
+export function encodeDeviceInfoRecords(records: readonly DeviceInfoRecordsRecord[]): Uint8Array {
+    if (records.length > 20) {
+        throw new RpcError(RpcCode.InvalidArgument, "登録件数が上限を超えています。");
+    }
+    const bytes = new Uint8Array(20);
+    const view = new DataView(bytes.buffer);
+    let offset = 0;
+    for (const record of records) {
+        offset = writeDeviceInfoRecordsRecord(view, offset, record);
+    }
+    return bytes.subarray(0, offset);
+}
+
 /** 所有者の機器情報を1レコード書く。サイズを含む構造体の直接送信は行わない。 */
-export function writeDeviceInfoRecordsRecord(view: DataView, offset: number, packet: WireDeviceTag | WireDeviceServo): number {
+function writeDeviceInfoRecordsRecord(view: DataView, offset: number, packet: DeviceInfoRecordsRecord): number {
     switch (packet.deviceType) {
         case 0: {
             const record = packet as WireDeviceTag;
@@ -1252,6 +1259,15 @@ export function writeDeviceInfoRecordsRecord(view: DataView, offset: number, pac
 
 export const TelemetryRecordsLimits = { maxRecords: 20, maxBytes: 268 } as const;
 
+/** 検証済みの値。未測定の予約値はundefinedへ変換する。 */
+export type ImuRecordValue = WireImuRecord;
+
+/** 検証済みの値。未測定の予約値はundefinedへ変換する。 */
+export type DistanceRecordValue = Omit<WireDistanceRecord, "distanceMm"> & { distanceMm: number | undefined; };
+
+/** バイト位置を含まない、登録情報または全件検証済みの測定値。 */
+export type TelemetryRecordsRecord = ImuRecordValue | DistanceRecordValue;
+
 export function TelemetryRecordsRecordLength(kind: number): number {
     switch (kind) {
         case 0:
@@ -1263,8 +1279,8 @@ export function TelemetryRecordsRecordLength(kind: number): number {
     }
 }
 
-/** 全件を検査し終えてから位置を返す。元データ・登録順は所有者が保持する。 */
-export function readTelemetryRecords(view: DataView): { header: WireTelemetryHeader; records: readonly WireRecordLocation[] } {
+/** 全件を復号・検査し終えてから値を返す。登録順との照合・反映は所有者が行う。 */
+export function readTelemetryRecords(view: DataView): { header: WireTelemetryHeader; records: readonly TelemetryRecordsRecord[] } {
     if (view.byteLength < 8 || view.byteLength > 268) {
         throw new RpcError(RpcCode.InvalidArgument, "TelemetryRecordsの長さが不正です。");
     }
@@ -1272,7 +1288,7 @@ export function readTelemetryRecords(view: DataView): { header: WireTelemetryHea
     if (!validTelemetryHeader(header)) {
         throw new RpcError(RpcCode.InvalidArgument, "レコード列の版が不正です。");
     }
-    const records: WireRecordLocation[] = [];
+    const records: TelemetryRecordsRecord[] = [];
     let offset = 8;
     while (offset < view.byteLength) {
         const kind = view.getUint8(offset);
@@ -1280,19 +1296,24 @@ export function readTelemetryRecords(view: DataView): { header: WireTelemetryHea
         if (records.length >= 20 || !length || offset + length > view.byteLength) {
             throw new RpcError(RpcCode.InvalidArgument, "レコード列の種別・長さ・件数が不正です。");
         }
-        let valid = false;
         switch (kind) {
-            case 0:
-                valid = true;
+            case 0: {
+                const record = readImuRecord(view, offset);
+                const value: ImuRecordValue = record;
+                records.push(value);
                 break;
-            case 2:
-                valid = validDistanceRecord(readDistanceRecord(view, offset));
+            }
+            case 2: {
+                const record = readDistanceRecord(view, offset);
+                if (!validDistanceRecord(record)) {
+                    throw new RpcError(RpcCode.InvalidArgument, "レコードの値が範囲外です。");
+                }
+                const value: DistanceRecordValue = record;
+                value.distanceMm = value.distanceMm === 65535 ? undefined : value.distanceMm;
+                records.push(value);
                 break;
+            }
         }
-        if (!valid) {
-            throw new RpcError(RpcCode.InvalidArgument, "レコードの値が範囲外です。");
-        }
-        records.push({ deviceType: kind, offset });
         offset += length;
     }
     return { header, records };

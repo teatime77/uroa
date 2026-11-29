@@ -273,6 +273,7 @@ service Device {
         option (uroa.transport) = "both";
         option (uroa.completion) = "write";
         option (uroa.io_timeout_ms) = 2500;
+        option (uroa.io_timeout_ms) = 2500;
     }
     rpc Info(Empty) returns (Empty) {
         option (uroa.method_id) = 2;

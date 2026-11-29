@@ -1,5 +1,19 @@
 # ビルドと回帰テスト
 
+## 通信簡略化4-B：機器登録・センサー通知の型付き接続（2026-11-29）
+
+[段階別計画](diagram/python/rpc-implementation-plan.md)の4-Bに着手し、機器登録の一括生成と通知の型付き復号・検証を`.proto`から生成した。ESP32も機器一覧の復号・検証を生成処理へ置換した。ブロックの旧バイト処理を削除し、設定値と検証済みの測定値を受け渡す。距離の未測定値も生成処理で`undefined`へ変換する。旧HTTP入口の検査は維持する。仕様は[wire.proto](../diagram/rpc/wire.proto)・[共通通知](../diagram/ts/ble-wifi/device-telemetry.ts)等のソースコメントを参照する。
+
+```powershell
+node diagram/rpc/generate.mjs --esp32
+node diagram/rpc/generate.mjs --check --esp32
+npm.cmd run verify
+```
+
+生成物13ファイルの照合と、型・公開ビルド・成果物確認に成功した（Vite 27.59秒、92 WebGPU資産）。game import混在2件とBinaryenのNode分岐外部化の既存警告は継続。既存TS 25配置・C++ 28配置の全長・フィールド位置は変更前と静的に一致した。Emscripten 4.0.23の共通VM再ビルドも成功し、JS／Wasm／assets.jsonに差分はなかった。ESP32のコマンド・結果は[別リポジトリーの記録](../../esp32/docs/build-and-test.md)を参照する。
+
+コメント・空行を除く保守対象は7,031→6,976行（uroa -28、ESP32 -27）。生成器・定義を含む手書き総量は9,439→9,430行（9行減少）。補助FunctionBlockは別集計で2行減少した。4-Bは機器登録・通知の初回改善までの進行中で、単発要求・Snapshot・Python RPC登録・動的指紋等は未移行。テストの作成・実行、ブラウザ操作・実BLE／Wi-Fi・Upload・実機確認は行っていない。Future・配列・Python RPCのWi-Fi配送は未着手。
+
 ## 通信簡略化4-A：結果照合・返信・期限の生成接続（2026-11-29）
 
 [段階別計画](diagram/python/rpc-implementation-plan.md)の4-Aの残作業を実施した。[wire.proto](../diagram/rpc/wire.proto)の宣言から、コード転送・デバッグの結果照合とESP32の返信生成を追加した。機能側の個別照合を削除し、受信無進捗・結果待ち・Read間隔も生成した接続表へ集約した。単一I/Oの期限とPC転送の上限は既存の生成定義を参照する。仕様は生成元と担当ソースコメントを参照する。

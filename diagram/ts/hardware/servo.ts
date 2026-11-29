@@ -2,7 +2,7 @@
  * CHごとの角度・連続回転速度の明示的な有効化と指令UIを提供する。
  * 通信はdevice.protoから生成したRPC APIへ渡し、ACKと機器固有の入力検査はdevice-connection.tsへ委譲する。
  */
-import * as wire from "../ble-wifi/device-wire.generated";
+import type { DeviceRegistration } from "../ble-wifi/device-telemetry";
 import { Vec2 } from "@i18n";
 import { DeviceType, FunctionBlock, registerFunctionBlock } from "../block";
 import { diagramDevice, type ServoMode } from "../ble-wifi/device-connection";
@@ -156,15 +156,9 @@ export class ServoMotorBlock extends FunctionBlock {
         return true;
     }
 
-    /**
-     * サーボ種別・CH・操作モードの3バイトを書き込み、次の位置を返す。
-     *
-     * @param bytes 読み書きするバイト列。
-     * @param offset バイト列内の開始位置。
-     */
-    writeDeviceInfo(bytes : Uint8Array, offset : number) : number {
-        return wire.writeDeviceInfoRecordsRecord(new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), offset,
-            { deviceType: this.deviceType!, channel: this.configuredChannel, mode: this.mode === "angle" ? 0 : 1 });
+    /** CH・操作モードの設定値を返す。登録の符号化は生成処理へ委譲する。 */
+    deviceInfo(): DeviceRegistration {
+        return { deviceType: this.deviceType!, channel: this.configuredChannel, mode: this.mode === "angle" ? 0 : 1 };
     }
 
     /**

@@ -1,12 +1,12 @@
 /**
  * ESP32のIMU通知から時刻・角速度・加速度を構造体ポートへ出力する。
- * 状態・共有STREAMはdevice.protoのRPC購読APIへ渡し、登録と配送はdevice-connection.tsへ委譲する。
+ * 状態・共有STREAMはdevice.protoのRPC購読APIへ渡し、登録と配送はdevice-connection.tsへ委譲し、復号済みの型付き測定値だけを受け取る。
  */
-import * as wire from "../ble-wifi/device-wire.generated";
-import { assert, Vec2, Vec3 } from "@i18n";
+import type { ImuRecordValue } from "../ble-wifi/device-wire.generated";
+import { Vec2 } from "@i18n";
 import { DeviceType, FunctionBlock, registerFunctionBlock } from "../block";
 import { diagramDevice, type DeviceConnectionState } from "../ble-wifi/device-connection";
-import { imuStruct, type IMUValue, Vec3Value } from "../data_type";
+import { imuStruct, type IMUValue } from "../data_type";
 import { PortType, theCanvas } from "../diagram_util";
 import { StructPort } from "../port";
 import type { Attr } from "../ui";
@@ -54,46 +54,26 @@ export class IMUBlock extends FunctionBlock {
     }
 
     /**
-     * DeviceInfoへIMU6Axisの種別を書き込み、次の位置を返す。
-     *
-     * @param bytes 読み書きするバイト列。
-     * @param offset バイト列内の開始位置。
+     * 復号・検証済みのIMU値を物理量へ変換し、時刻とともに出力する。
+     * @param time ESP32起動後のミリ秒。
+     * @param sample 登録順を照合済みのIMU値。
      */
-    writeDeviceInfo(bytes : Uint8Array, offset : number) : number {
-        return wire.writeDeviceInfoRecordsRecord(new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), offset,
-            { deviceType: this.deviceType! });
-    }
-
-    /**
-     * IMUレコードを物理量へ変換し、Telemetryの時刻とともに出力する。
-     * @param time ESP32起動後の経過時間。単位はミリ秒。
-     * @param data Telemetry全体のバイナリ。
-     * @param offset IMUレコードの開始位置。
-     * @returns 次のレコードの開始位置。
-     */
-    readStatus(time: number, data: DataView, offset: number): number {
-        const record = wire.readImuRecord(data, offset);
-        assert(record.deviceType == this.deviceType);
-
+    applyDeviceSample(time: number, sample: ImuRecordValue): void {
         const value = {
-            time: time,
-            acc:{
-                x: record.accX / 16384 * 9.80665, 
-                y: record.accY / 16384 * 9.80665, 
-                z: record.accZ / 16384 * 9.80665
-            }
-            , 
-            gyro:{
-                x: record.gyroX  / 131, 
-                y: record.gyroY  / 131, 
-                z: record.gyroZ / 131
+            time,
+            acc: {
+                x: sample.accX / 16384 * 9.80665,
+                y: sample.accY / 16384 * 9.80665,
+                z: sample.accZ / 16384 * 9.80665
+            },
+            gyro: {
+                x: sample.gyroX / 131,
+                y: sample.gyroY / 131,
+                z: sample.gyroZ / 131
             }
         } as IMUValue;
 
         this.setIMU(value);
-
-        // return the offset of the next status.
-        return offset + wire.wireLayouts.ImuRecord.byteLength;
     }
 
     /**
