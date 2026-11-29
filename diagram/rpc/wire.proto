@@ -15,7 +15,10 @@ import "options.proto";
 // 版・番号・最大長は生成定義を直接参照する。bytecode命令・値タグとGCの意味はVM側の契約に従う。
 // uploadは段階・固定領域・位置単位を両側へ生成する。wire-transfer.tsが送信順序、
 // ESP32のwire_upload.cppが受信領域を担当し、世代・要求ID・検証後開始は各所有者が担当する。
+// RPC登録も同じ段階転送を使う。全長・位置の幅は宣言から取り、ESP32では既存の固定領域を借用する。
 // replyは結果の対応・完了待ち・確定値照合と返信の定数を生成する。Queryの世代照合は省略可能。
+// RPC Eventはnonce照合後に空を判定し、非空のerror・要求種別・ID・引数数を照合する。
+// 登録DATA/COMMIT中の失敗・取消はENDで部分受信を破棄する。要求ACKはWorker受付後で、メソッド完了を表さない。
 // Uploadの期限は受信無進捗・結果待ち・Read間隔を区別する。入出力API一回の期限は共通通信層が担当する。
 // 機器登録列は型付き配列から一括生成し、通知列は全件復号・検証済みの値を渡す。
 // ブロックはバイト位置を持たず、FunctionBlock.deviceInfo/applyDeviceSampleで設定と測定値だけを受け渡す。
@@ -83,13 +86,13 @@ enum DebugOperation {
 }
 
 enum RemoteCode {
-    RemoteCode_Ok = 0;
-    RemoteCode_Format = 1;
-    RemoteCode_Order = 2;
-    RemoteCode_Range = 3;
-    RemoteCode_Busy = 4;
-    RemoteCode_Mismatch = 5;
-    RemoteCode_Timeout = 6;
+    RemoteCode_Ok = 0 [(uroa.result_message) = "成功"];
+    RemoteCode_Format = 1 [(uroa.result_message) = "形式不正"];
+    RemoteCode_Order = 2 [(uroa.result_message) = "順序不正"];
+    RemoteCode_Range = 3 [(uroa.result_message) = "範囲外"];
+    RemoteCode_Busy = 4 [(uroa.result_message) = "通信混雑・メモリ不足"];
+    RemoteCode_Mismatch = 5 [(uroa.result_message) = "API指紋不一致"];
+    RemoteCode_Timeout = 6 [(uroa.result_message) = "期限切れ"];
 }
 
 enum RemoteOperation {
@@ -309,6 +312,13 @@ message Pc {
 }
 
 message RemoteHeader {
+    option (uroa.upload) = {
+        names: "Remote" operations: "RemoteOperation"
+        begin: "Begin" data: "Data" commit: "Commit" abort: "End"
+        begin_packet: "RemoteBegin" size_field: "total"
+        data_packet: "RemoteData" offset_field: "offset" unit_bytes: 1 acknowledge_each: true
+        receive_timeout_ms: 2500 reply_timeout_ms: 2500 poll_interval_ms: 10
+    };
     option (uroa.ts_codec) = "encode";
     option (uroa.cpp_codec) = "decode";
     option (uroa.extended_codec) = true;
@@ -319,7 +329,6 @@ message RemoteHeader {
 }
 
 message RemoteBegin {
-    option (uroa.cpp_codec) = "decode";
     option (uroa.extended_codec) = true;
     uint32 version = 1 [(uroa.bits) = 8, (uroa.wire_default) = 2];
     uint32 op = 2 [(uroa.bits) = 8];
@@ -329,7 +338,6 @@ message RemoteBegin {
 }
 
 message RemoteData {
-    option (uroa.cpp_codec) = "decode";
     option (uroa.extended_codec) = true;
     uint32 version = 1 [(uroa.bits) = 8, (uroa.wire_default) = 2];
     uint32 op = 2 [(uroa.bits) = 8];
@@ -349,6 +357,8 @@ message RemoteAck {
 }
 
 message RemoteResult {
+    option (uroa.result_enum) = "RemoteCode";
+    option (uroa.reply) = { correlate: ["op", "sequence", "nonce"] };
     option (uroa.ts_codec) = "decode";
     option (uroa.cpp_codec) = "encode";
     option (uroa.extended_codec) = true;
@@ -359,11 +369,14 @@ message RemoteResult {
     uint32 code = 5 [(uroa.bits) = 8];
     uint32 state = 6 [(uroa.bits) = 8];
     uint32 received = 7 [(uroa.bits) = 16];
-    uint32 reserved = 8 [(uroa.bits) = 32];
-    uint32 extra = 9 [(uroa.bits) = 32];
+    uint32 reserved = 8 [(uroa.bits) = 32, (uroa.wire_default) = 0];
+    uint32 extra = 9 [(uroa.bits) = 32, (uroa.wire_default) = 0];
 }
 
 message RemoteEvent {
+    option (uroa.result_enum) = "RemoteCode";
+    option (uroa.reply) = { correlate: "nonce" confirm: "kind" nonzero: ["id", "object", "method"]
+        result_field: "error" empty_field: "kind" reject_mismatch: true };
     option (uroa.ts_codec) = "decode";
     option (uroa.cpp_codec) = "encode";
     option (uroa.extended_codec) = true;
@@ -373,7 +386,7 @@ message RemoteEvent {
     uint32 id = 4 [(uroa.bits) = 32];
     uint32 object = 5 [(uroa.bits) = 16];
     uint32 method = 6 [(uroa.bits) = 16];
-    uint32 argc = 7 [(uroa.bits) = 8];
+    uint32 argc = 7 [(uroa.bits) = 8, (uroa.max_value) = 1];
     uint32 error = 8 [(uroa.bits) = 8];
     sint32 value = 9 [(uroa.bits) = 32];
 }
@@ -423,18 +436,6 @@ message DeviceServo {
     uint32 device_type = 1 [(uroa.bits) = 8];
     uint32 channel = 2 [(uroa.bits) = 8, (uroa.max_value) = 15];
     uint32 mode = 3 [(uroa.bits) = 8, (uroa.max_value) = 1];
-}
-
-message RemoteBeginBody {
-    option (uroa.ts_codec) = "encode";
-    option (uroa.extended_codec) = true;
-    uint32 total = 1 [(uroa.bits) = 16];
-}
-
-message Offset16 {
-    option (uroa.ts_codec) = "encode";
-    option (uroa.extended_codec) = true;
-    uint32 value = 1 [(uroa.bits) = 16];
 }
 
 message DebugChunkBody {
@@ -494,6 +495,12 @@ message ProgramBundle {
 message DebugFrame { DebugHeader header = 1; bytes payload = 2 [(uroa.max_length) = 12]; }
 message RemoteFrame { RemoteHeader header = 1; bytes payload = 2 [(uroa.max_length) = 12]; }
 message Registry { RegistryHeader header = 1; repeated RegistryRecord records = 2 [(uroa.max_length) = 32]; }
+// 登録の受付期限と、Worker受付ACKまでの要求配送期限は別の責任で扱う。
+message RemoteDelivery {
+    uint32 timeout_ms = 1 [(uroa.max_length) = 5000];
+    uint32 poll_ms = 2 [(uroa.max_length) = 100];
+    uint32 requests = 3 [(uroa.max_length) = 8];
+}
 message SnapshotString { StringHeader header = 1; bytes utf8 = 2 [(uroa.max_length) = 262144]; }
 message SnapshotBody {
     SnapshotHeader header = 1;

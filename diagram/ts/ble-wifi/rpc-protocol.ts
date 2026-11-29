@@ -2,13 +2,13 @@
  * ESP32→ブラウザRPC第3段階の中心契約。BLE専用で、戻り値なし・整数0〜1引数を扱う。
  * bytecode_rpc.h/.cppが設定・要求キュー、uroa_ble.h/.cppがGATT、device-connection.tsが接続世代と
  * 通常指令との共通待ち列、python/remote-session.tsがブラウザVMとの仲介を担当する。
- * 固定領域と登録レコードの読み書きはwire.protoの生成codec、分割反復はwire-transfer.tsを使う。
+ * 固定領域・登録レコードとResult／Event照合はwire.protoから生成し、段階転送・結果待ちはwire-transfer.tsを使う。
  * 動的署名・指紋・連番・nonce・Worker受付ACKは本ファイルと既存の所有者が検査する。
  * Control=f364140d(Write)、Result=f364140e(Read)、Event=f364140f(Read)。UUID末尾は既存Serviceと共通。
  * 全パケットは20バイト以下、整数はlittle endian。Controlはversion:u8=2,op:u8,seq:u16,nonce:u32。
  * BEGIN(1)はtotal:u16@8の10バイト。通信CRCは使わない。DATA(2)はoffset:u16@8,data@10で11〜20バイト。
  * COMMIT(3)・END(5)は8バイト、ACK(4)はrequestId:u32@8の12バイト。連番は非0で折り返さない。
- * Resultは20バイト。Controlの先頭8バイトをechoし、code:u8@8,state:u8@9,received:u16@10、残り0。
+ * Resultは20バイト。版は2、Controlのop・seq・nonceをechoし、code:u8@8,state:u8@9,received:u16@10、残り0。
  * code=0成功/1形式/2順序/3範囲/4混雑/5指紋不一致/6期限。state=0未登録/1受信/2登録済み。
  * 設定はversion:u8=2,count:u8,予約0:u16,baseApiHash[32]@4,rpcApiHash[32]@36,registryHash[32]@68、
  * 各10バイトのnativeId:u16,objectId:u16,methodId:u16,classId:u16,argc:u8,予約0:u8が@100から続く。
@@ -23,7 +23,7 @@
  * baseApiHashは既存バックエンドと照合し、rpcApiHashは登録表とコードの対応を照合する。
  * 署名のハッシュ生成はremote.tsが担当し、ファームウェアは受信した公開名のハッシュを再計算しない。
  */
-import { forWireChunks } from "./wire-transfer";
+import { uploadWire, waitWireResult } from "./wire-transfer";
 import * as wire from "./device-wire.generated";
 import type { RemoteProgramBuild } from "../python/remote";
 
@@ -45,11 +45,9 @@ export interface RpcRequest {
 /** 第3段階の上限とControl操作。通信の版はWorker内RPCと分離する。 */
 export const rpcProtocol = {
     version: wire.wireDefaults.RemoteHeader.version,
-    begin: wire.wireValues.RemoteOperation.Begin, data: wire.wireValues.RemoteOperation.Data,
-    commit: wire.wireValues.RemoteOperation.Commit, ack: wire.wireValues.RemoteOperation.Ack, end: wire.wireValues.RemoteOperation.End,
-    ok: wire.wireValues.RemoteCode.Ok, idle: wire.wireValues.RemoteKind.Empty,
-    request: wire.wireValues.RemoteKind.Pending, fault: wire.wireValues.RemoteKind.Fault,
-    maxBindings: wire.wireLimits.Registry.records, timeoutMs: 2500, pollMs: 100,
+    ack: wire.wireValues.RemoteOperation.Ack, end: wire.wireValues.RemoteOperation.End,
+    request: wire.wireValues.RemoteKind.Pending,
+    maxBindings: wire.wireLimits.Registry.records, pollMs: wire.wireLimits.RemoteDelivery.pollMs,
 } as const;
 
 /** 16進指紋をバイト列へ変換し、不正な生成物を登録前に拒否する。 */
@@ -95,75 +93,42 @@ export class RpcTransport {
     }
 
     /** 1操作のloop()での受付結果を待つ。GATT Write成功だけで採用済みとは扱わない。 */
-    private async send(op: number, payload = new Uint8Array()): Promise<void> {
+    private async send(op: number, payload: Uint8Array = new Uint8Array(), signal?: AbortSignal): Promise<number> {
+        signal?.throwIfAborted();
         if (this.sequence >= 65535) {
             throw new Error("RPCの操作連番が上限に達しました");
         }
         const sequence = ++this.sequence;
-        const bytes = wire.encodeRemoteHeader({ version: rpcProtocol.version, op, sequence, nonce: this.nonce }, payload);
+        const expected = { op, sequence, nonce: this.nonce };
+        const bytes = wire.encodeRemoteHeader({ version: rpcProtocol.version, ...expected }, payload);
         await this.channel.writeControl(bytes);
-        const deadline = performance.now() + rpcProtocol.timeoutMs;
-        do {
-            const value = await this.channel.readResult();
-            const result = wire.readRemoteResult(value);
-            if (value.byteLength !== wire.wireLayouts.RemoteResult.byteLength || result.version !== rpcProtocol.version) {
-                throw new Error("RPCの受付結果の形式が不正です");
-            }
-            if (result.op === op && result.sequence === sequence && result.nonce === this.nonce) {
-                if (result.code !== rpcProtocol.ok) {
-                    throw new Error(`ESP32がRPC操作を拒否しました (${result.code})`);
-                }
-                return;
-            }
-            await new Promise(resolve => setTimeout(resolve, 10));
-        } while (performance.now() < deadline);
-        throw new Error("RPC操作の受付結果が届きません");
+        const result = await waitWireResult(() => this.channel.readResult(), value => wire.acceptRemoteResult(value, expected),
+            () => signal?.throwIfAborted(), wire.uploadLayouts.Remote);
+        return result.received;
     }
 
-    /** 全長と受信位置を確認して公開定義を登録する。 */
+    /** 全長・受信位置・受付数を共通転送で確認して公開定義を登録する。 */
     async configure(data: Uint8Array, signal: AbortSignal): Promise<void> {
-        const begin = wire.encodeRemoteBeginBody({ total: data.length });
-        signal.throwIfAborted();
-        await this.send(rpcProtocol.begin, begin);
-        await forWireChunks(data, wire.wireLimits.RemoteFrame.payload - wire.wireLayouts.Offset16.byteLength, () => signal.throwIfAborted(), async (chunk, offset) => {
-            await this.send(rpcProtocol.data, wire.encodeOffset16({ value: offset }, chunk));
-        });
-        signal.throwIfAborted();
-        await this.send(rpcProtocol.commit);
+        const layout = wire.uploadLayouts.Remote;
+        await uploadWire(data, layout.headerLength + wire.wireLimits.RemoteFrame.payload, layout,
+            (op, _position, body) => this.send(op, body, op === layout.abort ? undefined : signal), () => signal.throwIfAborted());
     }
 
     /** キュー先頭を読む。同じ先頭はACKまで変わらず、障害・旧実行は拒否する。 */
     async read(): Promise<RpcRequest | undefined> {
         const value = await this.channel.readEvent();
-        const event = wire.readRemoteEvent(value);
-        if (value.byteLength !== wire.wireLayouts.RemoteEvent.byteLength || event.version !== rpcProtocol.version || event.nonce !== this.nonce) {
-            throw new Error("RPCの接続または実行世代が変わりました");
-        }
-        const kind = event.kind;
-        if (kind === rpcProtocol.idle) {
-            return undefined;
-        }
-        if (kind !== rpcProtocol.request) {
-            throw new Error(`ESP32がRPC配送を停止しました (${event.error})`);
-        }
-        const id = event.id;
-        const object = event.object;
-        const method = event.method;
-        const count = event.argc;
-        if (!id || !object || !method || count > 1 || event.error) {
-            throw new Error("RPC要求の形式が不正です");
-        }
-        return { id, object, method, arguments: count ? [event.value] : [] };
+        const event = wire.acceptRemoteEvent(value, { nonce: this.nonce, kind: rpcProtocol.request });
+        return event ? { id: event.id, object: event.object, method: event.method, arguments: event.argc ? [event.value] : [] } : undefined;
     }
 
     /** Workerの受付後にだけ先頭要求を取り除く。メソッド終了の通知ではない。 */
-    acknowledge(id: number): Promise<void> {
+    async acknowledge(id: number): Promise<void> {
         const data = wire.encodeWord32({ value: id });
-        return this.send(rpcProtocol.ack, data);
+        await this.send(rpcProtocol.ack, data);
     }
 
     /** 明示Stopで登録と要求を破棄する。 */
-    end(): Promise<void> {
-        return this.send(rpcProtocol.end);
+    async end(): Promise<void> {
+        await this.send(rpcProtocol.end);
     }
 }

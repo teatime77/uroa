@@ -1,5 +1,21 @@
 # ビルドと回帰テスト
 
+## 通信簡略化4-B：Python RPC登録・Result／要求Eventの生成接続（2026-11-29）
+
+[段階別計画](diagram/python/rpc-implementation-plan.md)の4-Bを継続し、Python RPC登録をコード・PC一覧と共通の段階転送へ接続した。[wire.proto](../diagram/rpc/wire.proto)の宣言から16ビットの全長・位置、Resultの対応照合、Eventの世代・空・要求・エラー判定と返信を生成する。専用の登録手順・結果待ち・個別照合を削除し、ESP32は既存の固定登録バッファーを共通受信器へ渡す。動的指紋・要求キュー・Worker受付ACKは引き続き所有者が管理する。仕様は生成元と[rpc-protocol.ts](../diagram/ts/ble-wifi/rpc-protocol.ts)等のソースコメントを参照する。
+
+```powershell
+node diagram/rpc/generate.mjs --esp32
+node diagram/rpc/generate.mjs --check --esp32
+npm.cmd run verify
+```
+
+13生成物の照合、型・公開ビルド・成果物確認に成功した。継続利用するTS 23配置・C++ 25固定配置の全長・位置は静的に一致した。未使用のTS本体用2 codec・C++復号2 codecを削除し、RPC BEGIN／DATAの生成元のフィールド配置は同一。C++の固定配置数から実行時接続表`UploadLayout`は除く。バイト列の実行比較は行っていない。Emscripten 4.0.23のブラウザVM再ビルドも成功し、配布JS／Wasm／assets.jsonに差分はなかった。ESP32のコマンド・結果は[別リポジトリーの記録](../../esp32/docs/build-and-test.md)を参照する。
+
+Webの初回verifyは型確認後、Vite変換中に終了コード`0xC0000005`で異常終了した。原因は未特定。ソースを変えずに再実行したverifyは成功（Vite 34.02秒、92 WebGPU資産）。取消検査を連番確保前へ移して欠番を作らない最終調整後のverifyも成功した（Vite 26.25秒、92 WebGPU資産）。game import混在2件とBinaryenのNode分岐外部化の既存警告は継続する。
+
+コメント・空行を除く保守対象は6,976→6,950行（uroa 3,228→3,202、ESP32 3,748→3,748）。生成器は1,168→1,174行、定義は1,286→1,294行、合計した手書き総量は9,430→9,418行（12行減少）。ESP32の専用処理削除は共通受信器の拡張分と相殺している。補助ファイル3,064行は同じ。4-Bは進行中で、単発要求の作成・振分け、Snapshot・動的指紋等は残る。テストの作成・実行、ブラウザ操作・実BLE／Wi-Fi・Upload・実機確認は行っていない。Future・配列・Python RPCのWi-Fi配送は未着手。
+
 ## 通信簡略化4-B：機器登録・センサー通知の型付き接続（2026-11-29）
 
 [段階別計画](diagram/python/rpc-implementation-plan.md)の4-Bに着手し、機器登録の一括生成と通知の型付き復号・検証を`.proto`から生成した。ESP32も機器一覧の復号・検証を生成処理へ置換した。ブロックの旧バイト処理を削除し、設定値と検証済みの測定値を受け渡す。距離の未測定値も生成処理で`undefined`へ変換する。旧HTTP入口の検査は維持する。仕様は[wire.proto](../diagram/rpc/wire.proto)・[共通通知](../diagram/ts/ble-wifi/device-telemetry.ts)等のソースコメントを参照する。

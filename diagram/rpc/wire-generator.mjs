@@ -180,23 +180,28 @@ function generateReplies(types, layouts, defaults, option, values) {
         const layout = layouts[name];
         const list = key => spec[key] === undefined ? [] : Array.isArray(spec[key]) ? spec[key] : [spec[key]];
         const resultEnum = option(type, "result_enum");
+        const resultField = spec.result_field ?? "code";
         if (!values[resultEnum] || values[resultEnum].Ok !== 0 || ["correlate", "wait", "confirm", "nonzero"].some(key =>
-            list(key).some(field => !layout.fields.some(item => item.name === field && !item.bytes)))) {
+            list(key).some(field => !layout.fields.some(item => item.name === field && !item.bytes)))
+            || [resultField, ...(spec.empty_field ? [spec.empty_field] : [])].some(field => !layout.fields.some(item => item.name === field && !item.bytes))) {
             throw new Error(`replyのフィールドまたは結果enumが不正: ${name}`);
         }
         const pick = fields => `Pick<Wire${name}, ${fields.map(field => JSON.stringify(field)).join(" | ")}>`;
         const different = (fields, optional = false) => fields.map(field => `${optional ? `expected.${field} !== undefined && ` : ""}result.${field} !== expected.${field}`).join(" || ");
-        const invalid = [`result.version !== ${defaults[name].version}`, ...type.fieldsArray.flatMap(field => {
+        const constraints = type.fieldsArray.flatMap(field => {
             const fixed = option(field, "fixed_value");
             const max = option(field, "max_value");
             return [...(fixed === undefined ? [] : [`result.${field.name} !== ${fixed}`]), ...(max === undefined ? [] : [`result.${field.name} > ${max}`])];
-        })];
-        ts.push("/** 宣言した結果形式・対応・完了を照合する。別要求と処理途中はundefinedを返す。 */",
+        });
+        const invalid = [`result.version !== ${defaults[name].version}`, ...(!spec.empty_field ? constraints
+            : constraints.length ? [`(result.${spec.empty_field} !== 0 && (${constraints.join(" || ")}))`] : [])];
+        ts.push("/** 宣言した形式・対応・結果を照合する。空Event・処理途中・待機対象以外は宣言に従う。 */",
             `export function accept${name}(view: DataView, expected: ${pick([...list("correlate"), ...list("wait")])}${list("confirm").length ? ` & Partial<${pick(list("confirm"))}>` : ""}): Wire${name} | undefined {`,
             `    if (view.byteLength !== ${layout.byteLength}) {`, '        throw new Error("通信結果の長さが不正です。");', "    }",
             `    const result = read${name}(view);`, `    if (${invalid.join(" || ")}) {`, '        throw new Error("通信結果の形式が不正です。");', "    }",
-            `    if (${different(list("correlate"))}) {`, "        return undefined;", "    }",
-            "    if (result.code !== 0) {", `        throw new Error(\`通信結果: \${wireMessages.${resultEnum}[result.code] ?? \`code=\${result.code}\`}\`);`, "    }",
+            `    if (${different(list("correlate"))}) {`, spec.reject_mismatch ? '        throw new Error("通信の接続または実行世代が変わりました。");' : "        return undefined;", "    }",
+            ...(spec.empty_field ? [`    if (result.${spec.empty_field} === 0) {`, "        return undefined;", "    }"] : []),
+            `    if (result.${resultField} !== 0) {`, `        throw new Error(\`通信結果: \${wireMessages.${resultEnum}[result.${resultField}] ?? \`code=\${result.${resultField}}\`}\`);`, "    }",
             ...(list("wait").length ? [`    if (${different(list("wait"))}) {`, "        return undefined;", "    }"] : []),
             ...(list("confirm").length || list("nonzero").length ? [`    if (${[different(list("confirm"), true), ...list("nonzero").map(field => `result.${field} === 0`)].filter(Boolean).join(" || ")}) {`, '        throw new Error("通信結果の確定値が一致しません。");', "    }"] : []),
             "    return result;", "}");

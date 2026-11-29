@@ -196,18 +196,6 @@ export const wireLayouts = {
             "mode": 2
         }
     },
-    "RemoteBeginBody": {
-        "byteLength": 2,
-        "offset": {
-            "total": 0
-        }
-    },
-    "Offset16": {
-        "byteLength": 2,
-        "offset": {
-            "value": 0
-        }
-    },
     "DebugChunkBody": {
         "byteLength": 8,
         "offset": {
@@ -295,7 +283,9 @@ export const wireDefaults = {
         "version": 2
     },
     "RemoteResult": {
-        "version": 2
+        "version": 2,
+        "reserved": 0,
+        "extra": 0
     },
     "RemoteEvent": {
         "version": 2
@@ -312,6 +302,11 @@ export const wireBounds = {
     "DebugResult": {
         "state": {
             "max_value": 5
+        }
+    },
+    "RemoteEvent": {
+        "argc": {
+            "max_value": 1
         }
     },
     "DeviceServo": {
@@ -470,6 +465,15 @@ export const wireMessages: Readonly<Record<string, Readonly<Record<number, strin
         "7": "VM実行中または通信混雑",
         "8": "プログラムまたは停止情報が失効",
         "9": "受信期限切れ"
+    },
+    "RemoteCode": {
+        "0": "成功",
+        "1": "形式不正",
+        "2": "順序不正",
+        "3": "範囲外",
+        "4": "通信混雑・メモリ不足",
+        "5": "API指紋不一致",
+        "6": "期限切れ"
     }
 };
 
@@ -495,6 +499,11 @@ export const wireLimits = {
     },
     "Registry": {
         "records": 32
+    },
+    "RemoteDelivery": {
+        "timeoutMs": 5000,
+        "pollMs": 100,
+        "requests": 8
     },
     "SnapshotString": {
         "utf8": 262144
@@ -1056,52 +1065,6 @@ export function writeDeviceServo(view: DataView, offset: number, packet: WireDev
     view.setUint8(offset + 2, packet.mode);
 }
 
-export interface WireRemoteBeginBody {
-    total: number;
-}
-
-/** 必要な整数幅を検査して既存領域へ書く。 */
-function writeRemoteBeginBody(view: DataView, offset: number, packet: WireRemoteBeginBody): void {
-    region(view, offset, 2);
-    if (!Number.isInteger(packet.total) || packet.total < 0 || packet.total > 65535) {
-        throw new RpcError(RpcCode.InvalidArgument, "RemoteBeginBody.totalが整数幅の範囲外です。");
-    }
-    view.setUint16(offset + 0, packet.total, true);
-}
-
-/** 固定領域と可変長本体を一度だけコピーして送信用に作る。 */
-export function encodeRemoteBeginBody(packet: WireRemoteBeginBody, tail?: Uint8Array): Uint8Array<ArrayBuffer> {
-    const bytes = new Uint8Array(2 + (tail?.byteLength ?? 0));
-    writeRemoteBeginBody(new DataView(bytes.buffer), 0, packet);
-    if (tail) {
-        bytes.set(tail, 2);
-    }
-    return bytes;
-}
-
-export interface WireOffset16 {
-    value: number;
-}
-
-/** 必要な整数幅を検査して既存領域へ書く。 */
-function writeOffset16(view: DataView, offset: number, packet: WireOffset16): void {
-    region(view, offset, 2);
-    if (!Number.isInteger(packet.value) || packet.value < 0 || packet.value > 65535) {
-        throw new RpcError(RpcCode.InvalidArgument, "Offset16.valueが整数幅の範囲外です。");
-    }
-    view.setUint16(offset + 0, packet.value, true);
-}
-
-/** 固定領域と可変長本体を一度だけコピーして送信用に作る。 */
-export function encodeOffset16(packet: WireOffset16, tail?: Uint8Array): Uint8Array<ArrayBuffer> {
-    const bytes = new Uint8Array(2 + (tail?.byteLength ?? 0));
-    writeOffset16(new DataView(bytes.buffer), 0, packet);
-    if (tail) {
-        bytes.set(tail, 2);
-    }
-    return bytes;
-}
-
 export interface WireDebugChunkBody {
     stopId: number;
     offset: number;
@@ -1188,6 +1151,10 @@ export function readDistanceRecord(view: DataView, offset = 0): WireDistanceReco
 
 export function validDebugResult(packet: WireDebugResult): boolean {
     return (packet.state <= 5) && (packet.reserved === 0);
+}
+
+export function validRemoteEvent(packet: WireRemoteEvent): boolean {
+    return (packet.argc <= 1);
 }
 
 export function validDeviceServo(packet: WireDeviceServo): boolean {
@@ -1331,6 +1298,8 @@ export const uploadLayouts = {
         "dataLength": 10,
         "sizeOffset": 6,
         "offsetOffset": 6,
+        "sizeBytes": 4,
+        "offsetBytes": 4,
         "unitBytes": 1,
         "acknowledgeEach": false,
         "receiveTimeoutMs": 15000,
@@ -1347,6 +1316,8 @@ export const uploadLayouts = {
         "dataLength": 12,
         "sizeOffset": 8,
         "offsetOffset": 8,
+        "sizeBytes": 4,
+        "offsetBytes": 4,
         "unitBytes": 2,
         "acknowledgeEach": true,
         "receiveTimeoutMs": 5000,
@@ -1363,15 +1334,35 @@ export const uploadLayouts = {
         "dataLength": 12,
         "sizeOffset": 8,
         "offsetOffset": 8,
+        "sizeBytes": 4,
+        "offsetBytes": 4,
         "unitBytes": 2,
         "acknowledgeEach": true,
         "receiveTimeoutMs": 5000,
         "replyTimeoutMs": 2500,
         "pollIntervalMs": 8
+    },
+    "Remote": {
+        "begin": 1,
+        "data": 2,
+        "commit": 3,
+        "abort": 5,
+        "headerLength": 8,
+        "beginLength": 10,
+        "dataLength": 10,
+        "sizeOffset": 8,
+        "offsetOffset": 8,
+        "sizeBytes": 2,
+        "offsetBytes": 2,
+        "unitBytes": 1,
+        "acknowledgeEach": true,
+        "receiveTimeoutMs": 2500,
+        "replyTimeoutMs": 2500,
+        "pollIntervalMs": 10
     }
 } as const;
 
-/** 宣言した結果形式・対応・完了を照合する。別要求と処理途中はundefinedを返す。 */
+/** 宣言した形式・対応・結果を照合する。空Event・処理途中・待機対象以外は宣言に従う。 */
 export function acceptTransferResult(view: DataView, expected: Pick<WireTransferResult, "transfer" | "op" | "state"> & Partial<Pick<WireTransferResult, "received">>): WireTransferResult | undefined {
     if (view.byteLength !== 20) {
         throw new Error("通信結果の長さが不正です。");
@@ -1394,7 +1385,7 @@ export function acceptTransferResult(view: DataView, expected: Pick<WireTransfer
     }
     return result;
 }
-/** 宣言した結果形式・対応・完了を照合する。別要求と処理途中はundefinedを返す。 */
+/** 宣言した形式・対応・結果を照合する。空Event・処理途中・待機対象以外は宣言に従う。 */
 export function acceptDebugResult(view: DataView, expected: Pick<WireDebugResult, "request" | "op"> & Partial<Pick<WireDebugResult, "revision">>): WireDebugResult | undefined {
     if (view.byteLength !== 20) {
         throw new Error("通信結果の長さが不正です。");
@@ -1410,6 +1401,46 @@ export function acceptDebugResult(view: DataView, expected: Pick<WireDebugResult
         throw new Error(`通信結果: ${wireMessages.DebugCode[result.code] ?? `code=${result.code}`}`);
     }
     if (expected.revision !== undefined && result.revision !== expected.revision) {
+        throw new Error("通信結果の確定値が一致しません。");
+    }
+    return result;
+}
+/** 宣言した形式・対応・結果を照合する。空Event・処理途中・待機対象以外は宣言に従う。 */
+export function acceptRemoteResult(view: DataView, expected: Pick<WireRemoteResult, "op" | "sequence" | "nonce">): WireRemoteResult | undefined {
+    if (view.byteLength !== 20) {
+        throw new Error("通信結果の長さが不正です。");
+    }
+    const result = readRemoteResult(view);
+    if (result.version !== 2) {
+        throw new Error("通信結果の形式が不正です。");
+    }
+    if (result.op !== expected.op || result.sequence !== expected.sequence || result.nonce !== expected.nonce) {
+        return undefined;
+    }
+    if (result.code !== 0) {
+        throw new Error(`通信結果: ${wireMessages.RemoteCode[result.code] ?? `code=${result.code}`}`);
+    }
+    return result;
+}
+/** 宣言した形式・対応・結果を照合する。空Event・処理途中・待機対象以外は宣言に従う。 */
+export function acceptRemoteEvent(view: DataView, expected: Pick<WireRemoteEvent, "nonce"> & Partial<Pick<WireRemoteEvent, "kind">>): WireRemoteEvent | undefined {
+    if (view.byteLength !== 20) {
+        throw new Error("通信結果の長さが不正です。");
+    }
+    const result = readRemoteEvent(view);
+    if (result.version !== 2 || (result.kind !== 0 && (result.argc > 1))) {
+        throw new Error("通信結果の形式が不正です。");
+    }
+    if (result.nonce !== expected.nonce) {
+        throw new Error("通信の接続または実行世代が変わりました。");
+    }
+    if (result.kind === 0) {
+        return undefined;
+    }
+    if (result.error !== 0) {
+        throw new Error(`通信結果: ${wireMessages.RemoteCode[result.error] ?? `code=${result.error}`}`);
+    }
+    if (expected.kind !== undefined && result.kind !== expected.kind || result.id === 0 || result.object === 0 || result.method === 0) {
         throw new Error("通信結果の確定値が一致しません。");
     }
     return result;

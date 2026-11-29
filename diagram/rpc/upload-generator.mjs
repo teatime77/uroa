@@ -1,10 +1,12 @@
 /**
  * upload宣言と既存のwire配置から、共通転送へ渡す両側の接続表を生成する。
- * 操作番号・位置・単位を手書きランタイムへ重複記述せず、状態機械や機能本体は生成器へ埋め込まない。
+ * 操作番号・位置・16/32ビット幅・単位を共通ランタイムへ渡し、機能本体は生成器へ埋め込まない。
+ * 結果0〜4はコード・デバッグ・RPCで共有する。RPCの4はBusy（メモリ不足を含む）へ対応する。
  */
 export function generateUploads(types, layouts, values) {
     for (const code of ["Ok", "Format", "Order", "Range", "Memory"]) {
-        if (values.TransferCode[code] !== values.DebugCode[code]) {
+        if (values.TransferCode[code] !== values.DebugCode[code]
+            || values.TransferCode[code] !== values.RemoteCode[code === "Memory" ? "Busy" : code]) {
             throw new Error(`共通転送の結果番号が一致しません: ${code}`);
         }
     }
@@ -22,12 +24,12 @@ export function generateUploads(types, layouts, values) {
         const size = field(begin, spec.size_field);
         const offset = field(data, spec.offset_field);
         const operations = values[spec.operations];
-        if (!size || !offset || size.length !== 4 || offset.length !== 4 || size.signed || offset.signed
+        if (!size || !offset || ![2, 4].includes(size.length) || size.length !== offset.length || size.signed || offset.signed
             || ["begin", "data", "commit"].some(key => list(key).length !== list("names").length)
             || ![1, 2].includes(spec.unit_bytes) || !operations || header.byteLength > data.byteLength
             || ["receive_timeout_ms", "reply_timeout_ms", "poll_interval_ms"].some(key => !Number.isInteger(spec[key]) || spec[key] <= 0)
-            || begin.byteLength !== Math.max(header.byteLength, size.offset + 4)
-            || data.byteLength !== Math.max(header.byteLength, offset.offset + 4)
+            || begin.byteLength !== Math.max(header.byteLength, size.offset + size.length)
+            || data.byteLength !== Math.max(header.byteLength, offset.offset + offset.length)
             || (size.offset < header.byteLength && size.offset !== offset.offset)) {
             throw new Error(`未対応のupload配置: ${type.name}`);
         }
@@ -35,7 +37,7 @@ export function generateUploads(types, layouts, values) {
             const op = key => operations[key === "abort" ? spec[key] : list(key)[index]];
             const entry = { begin: op("begin"), data: op("data"), commit: op("commit"), abort: op("abort"),
                 headerLength: header.byteLength, beginLength: begin.byteLength, dataLength: data.byteLength,
-                sizeOffset: size.offset, offsetOffset: offset.offset, unitBytes: spec.unit_bytes,
+                sizeOffset: size.offset, offsetOffset: offset.offset, sizeBytes: size.length, offsetBytes: offset.length, unitBytes: spec.unit_bytes,
                 acknowledgeEach: spec.acknowledge_each === true, receiveTimeoutMs: spec.receive_timeout_ms,
                 replyTimeoutMs: spec.reply_timeout_ms, pollIntervalMs: spec.poll_interval_ms };
             if (!/^[A-Z][A-Za-z0-9]*$/.test(name) || uploads[name]

@@ -1,5 +1,5 @@
 /**
- * .protoから生成したuploadLayoutsを使う、コード・PC一覧の共通段階転送と結果待ち。
+ * .protoから生成したuploadLayoutsを使う、コード・PC一覧・RPC登録の共通段階転送と結果待ち。
  * BEGIN/DATA/COMMIT、位置・受付数の照合、失敗時の中断をここへまとめる。
  * 結果照合は生成したaccept関数、ヘッダーのID・世代・連番と検証後の開始は各所有者が扱う。
  * 受信無進捗・結果待ち・Read間隔は生成した接続表に従う。CRCと自動再送は持たない。
@@ -7,7 +7,7 @@
  */
 import { uploadLayouts } from "./device-wire.generated";
 
-/** 操作・領域の接続表。新しい転送方式の設定言語ではなく、既存3転送の生成値だけを受け取る。 */
+/** 操作・領域の接続表。現在の転送の操作と整数幅を生成値から受け取る。 */
 type UploadLayout = typeof uploadLayouts[keyof typeof uploadLayouts];
 
 /**
@@ -19,13 +19,22 @@ export async function uploadWire(bytes: Uint8Array, frameLength: number, layout:
     send: (op: number, position: number, body: Uint8Array) => Promise<number | void>, check: () => void,
     progress?: (sent: number, phase: "sending" | "validating") => void): Promise<void> {
     const total = bytes.length / layout.unitBytes;
+    if (!Number.isInteger(total) || total >= 2 ** (layout.sizeBytes * 8)) {
+        throw new RangeError("転送全長が整数幅の範囲外です。");
+    }
     const exchange = async (op: number, position: number, part: Uint8Array = new Uint8Array()): Promise<void> => {
         const prefix = op === layout.begin ? layout.beginLength : op === layout.data ? layout.dataLength : layout.headerLength;
         const offset = op === layout.begin ? layout.sizeOffset : layout.offsetOffset;
         let body = part;
         if (prefix > layout.headerLength) {
             body = new Uint8Array(prefix - layout.headerLength + part.length);
-            new DataView(body.buffer).setUint32(offset - layout.headerLength, position, true);
+            const view = new DataView(body.buffer);
+            if ((op === layout.begin ? layout.sizeBytes : layout.offsetBytes) === 2) {
+                view.setUint16(offset - layout.headerLength, position, true);
+            }
+            else {
+                view.setUint32(offset - layout.headerLength, position, true);
+            }
             body.set(part, prefix - layout.headerLength);
         }
         const accepted = await send(op, position, body);

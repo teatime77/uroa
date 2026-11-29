@@ -74,8 +74,8 @@ message CommandBinding {
     repeated CommandCase cases = 2;
 }
 
-// コードとPC一覧の実際の段階転送だけを記述する。各配列は同じ順の転送種別に対応する。
-// size/offsetはuint32、unit_bytesはその値1単位のバイト数。認証・VM・実装コードは含めない。
+// コード・PC一覧・RPC登録の段階転送を記述する。各配列は同じ順の転送種別に対応する。
+// size/offsetは同じ16/32ビット幅、unit_bytesはその値1単位のバイト数。認証・VM・実装コードは含めない。
 message UploadBinding {
     repeated string names = 1;
     string operations = 2;
@@ -94,13 +94,16 @@ message UploadBinding {
     uint32 poll_interval_ms = 15;
 }
 
-// 対応キーが違うRead値は待ち、waitの不一致は未完了とする。
+// 対応キーが違うRead値は待つ。reject_mismatchでは拒否し、waitの不一致は未完了とする。
 // confirmは呼出元が指定した値だけを照合し、nonzeroは確定後に検査する。
 message ReplyBinding {
     repeated string correlate = 1;
     repeated string wait = 2;
     repeated string confirm = 3;
     repeated string nonzero = 4;
+    string result_field = 5; // 未指定はcode。要求Eventではerrorを使う。
+    string empty_field = 6; // 0なら空のEvent。対応を確認してからundefinedを返す。
+    bool reject_mismatch = 7; // Eventの旧nonceは待たずに失効として拒否する。
 }
 
 // 生成時だけ使う属性。Protocol Buffersのシリアライズは通信に使わない。
