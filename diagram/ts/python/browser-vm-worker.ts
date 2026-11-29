@@ -218,11 +218,11 @@ function validArgument(value: unknown, type: string): value is BrowserRpcScalar 
     return type === "none" && value === null;
 }
 
-/** 初期化終了時にだけ公開表を登録し、大域のRemoteを残して一時値を回収する。 */
+/** 同じプログラムの公開表を初期化終了時に登録し、大域を根として保持する。動的指紋は照合しない。 */
 function prepareRpc(program: BrowserPythonProgram): void {
     const rpc = program.rpc!;
     if (!Number.isInteger(rpc.session) || rpc.session < 1 || rpc.session > browserRpcLimits.maxId
-        || !/^[0-9a-f]{64}$/.test(rpc.fingerprint) || rpc.methods.length === 0) {
+        || rpc.methods.length === 0) {
         throw new Error("RPCの公開情報が不正です");
     }
     for (const method of rpc.methods) {

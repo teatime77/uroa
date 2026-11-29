@@ -3,6 +3,8 @@
  * parser.ts/syntax.tsは宣言、semantic.tsは各ソースの型、bytecode.tsは未実行成果物を担当する。
  * ブラウザの構文木・大域値・メソッド本体をESP32へ渡さず、公開署名だけから代理型を作る。
  * ブラウザ側の起動・受付はbrowser-runtime.tsのBrowserRemoteRuntimeへ渡す。
+ * 公開定義・両コード・native配置は同じ解析・生成結果として所有し、動的な署名ハッシュを作らない。
+ * 両イメージは基本機器APIの固定ABIを使い、RPC表の選択はremote-session.tsとESP32の開始セッションへ結び付ける。
  * PythonBlockが2ソースを選び、remote-session.tsが第3段階のBLE整数通知を配送する。
  * ESP32側のFuture更新・配列・Wi-Fi配送は後続段階。
  */
@@ -16,9 +18,6 @@ import { createNumericKernelArtifact } from "./kernel-c";
 import type { NumericKernelArtifact } from "./kernel-c";
 import type { PythonDebugBuild } from "./debug-info";
 
-/** コンパイル用登録情報の版。通信パケットの版・バイトコードの版とは独立する。 */
-const remoteDefinitionVersion = 1;
-
 /** 第1段階で解析・生成する型。数値配列の注釈・配送は第5段階で追加する。 */
 export type RemoteValueType = "int" | "float" | "str" | "none";
 
@@ -28,7 +27,7 @@ export interface RemoteMethod {
     id: number;
     /** 公開メソッド名。self・コンストラクタ・非公開メソッドは含めない。 */
     name: string;
-    /** 宣言順の明示引数。名前と型を指紋へ含める。 */
+    /** 宣言順の明示引数。呼出しの型検査とWorker受付に使う。 */
     parameters: { name: string; type: RemoteValueType }[];
     /** ブラウザのメソッドが返す値の型。 */
     result: RemoteValueType;
@@ -50,10 +49,6 @@ export interface RemoteObject {
 
 /** 両ソースを結び付ける公開定義。ソース全文や解析器の状態を含めない。 */
 export interface RemoteRegistry {
-    /** コンパイル用定義の版。 */
-    version: number;
-    /** 正規化した公開定義のSHA-256。 */
-    fingerprint: string;
     /** 静的に公開するインスタンス。最初の実装は2ソース1組だけを扱う。 */
     objects: RemoteObject[];
 }
@@ -70,30 +65,22 @@ export interface RemoteNativeBinding {
 
 /** 個別の構文木・解析結果と共通の公開定義。ブラウザに診断があればESP32解析は省く。 */
 export interface RemoteProgramAnalysis {
-    /** ESP32の基本機器APIと照合する元の指紋。 */
-    baseApiHash: string;
     /** ブラウザ専用APIで解析した結果。 */
     browser: PythonAnalysis;
     /** 公開定義を外部APIとして解析したESP32の結果。 */
     esp32?: PythonAnalysis;
     /** ブラウザの解析成功後だけ生成する公開定義。 */
     registry?: RemoteRegistry;
-    /** 機器APIと公開定義・スタブ配置を結び付けた指紋。 */
-    apiHash?: string;
     /** 後続の実行接続が必要とするスタブ一覧。 */
     nativeBindings: RemoteNativeBinding[];
 }
 
 /** 両コード・PC一覧・署名を同じ生成で保持する。ブラウザだけの起動は第2段階の専用APIを使う。 */
 export interface RemoteProgramBuild {
-    /** RPC登録時にファームウェアの基本機器APIと照合する指紋。 */
-    baseApiHash: string;
     /** 単独実行へは渡せない。RPCの対応範囲検査・登録・両VM開始を専用経路で行う。 */
     executable: false;
     /** 対応する公開定義。 */
     registry: RemoteRegistry;
-    /** 両イメージのAPI指紋。 */
-    apiHash: string;
     /** ブラウザのコードと個別のデバッグ情報。 */
     browser: PythonDebugBuild;
     /** ESP32のコードと個別のデバッグ情報。 */
@@ -102,13 +89,6 @@ export interface RemoteProgramBuild {
     kernels: NumericKernelArtifact;
     /** BLE登録へ渡す動的nativeIdの配置。未対応署名は配送層が拒否する。 */
     nativeBindings: readonly RemoteNativeBinding[];
-}
-
-/** 確定した順序のJSONから小文字16進SHA-256を求める。 */
-async function fingerprint(value: unknown): Promise<string> {
-    const bytes = new TextEncoder().encode(JSON.stringify(value));
-    const digest = await crypto.subtle.digest("SHA-256", bytes);
-    return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
 /** 2ソースの構文エラーへ実行先を付け、PythonBlockが正しい編集領域へ診断を表示できるようにする。 */
@@ -125,13 +105,6 @@ function parseRemoteSource(source: string | Module, target: "browser" | "esp32")
         }
         throw error;
     }
-}
-
-/** ID・順序・署名を決定的な配列へ正規化する。時刻・元位置・VM側の型IDは含めない。 */
-function registryDefinition(registry: RemoteRegistry): unknown {
-    return [registry.version, registry.objects.map(object => [object.id, object.name, object.className,
-        object.methods.map(method => [method.id, method.name, method.asynchronous, method.result,
-            method.parameters.map(parameter => [parameter.name, parameter.type])])])];
 }
 
 /** ソース上の問題を既存の意味診断と同じ形式で記録する。 */
@@ -218,7 +191,7 @@ function collectRegistry(analysis: PythonAnalysis, diagnostics: PythonDiagnostic
     if (objects.length === 0) {
         report(diagnostics, analysis.module, "ブラウザソースのモジュール直下にRemoteインスタンスを生成してください");
     }
-    return { version: remoteDefinitionVersion, fingerprint: "", objects };
+    return { objects };
 }
 
 /**
@@ -281,15 +254,14 @@ function proxyApi(base: DeviceApi, registry: RemoteRegistry): {
  * 2ソースをそれぞれparsePython→resolvePythonへ渡す。解析済みModuleは再parseせず使う。
  * API読込みは共有するが、各Moduleと意味解析の状態は独立させる。
  * ブラウザ側の診断がなければ公開定義を作り、ESP32のfrom remote importと型検査へ接続する。
- * expectedFingerprintを指定した場合は以前の公開定義との不一致をESP32解析前に拒否する。
+ * 毎回同じ解析から公開定義と両ソースの対応を作り、過去の定義とのハッシュ比較は行わない。
  * 本関数はUI・開始順序・RPC実行を操作せず、意味エラーを各ソースのdiagnosticsへ返す。
  */
-export async function analyzeRemoteSources(browserSource: string | Module, esp32Source: string | Module, signal?: AbortSignal,
-    expectedFingerprint?: string): Promise<RemoteProgramAnalysis> {
+export async function analyzeRemoteSources(browserSource: string | Module, esp32Source: string | Module, signal?: AbortSignal): Promise<RemoteProgramAnalysis> {
     const api = await loadDeviceApi(signal);
     const browserModule = parseRemoteSource(browserSource, "browser");
-    let browser = resolvePython(browserModule, api, { target: "browser", remote: { objects: new Map() } });
-    const result: RemoteProgramAnalysis = { browser, baseApiHash: api.abiHash, nativeBindings: [] };
+    const browser = resolvePython(browserModule, api, { target: "browser", remote: { objects: new Map() } });
+    const result: RemoteProgramAnalysis = { browser, nativeBindings: [] };
     if (browser.diagnostics.length !== 0) {
         return result;
     }
@@ -306,21 +278,12 @@ export async function analyzeRemoteSources(browserSource: string | Module, esp32
         result.browser = { ...browser, diagnostics };
         return result;
     }
-    registry.fingerprint = await fingerprint(registryDefinition(registry));
     signal?.throwIfAborted();
-    if (expectedFingerprint !== undefined && expectedFingerprint !== registry.fingerprint) {
-        throw new Error("RPCの公開定義が変更されています。ESP32側を新しい定義で再解析してください");
-    }
     const proxies = proxyApi(api, registry);
-    const apiHash = await fingerprint([remoteDefinitionVersion, api.abiHash, registry.fingerprint, proxies.bindings]);
-    signal?.throwIfAborted();
-    browser = { ...browser, api: { ...browser.api, abiHash: apiHash } };
     const esp32Module = parseRemoteSource(esp32Source, "esp32");
-    result.browser = browser;
-    result.esp32 = resolvePython(esp32Module, { ...proxies.api, abiHash: apiHash },
+    result.esp32 = resolvePython(esp32Module, proxies.api,
         { target: "esp32", remote: { objects: proxies.objects } });
     result.registry = registry;
-    result.apiHash = apiHash;
     result.nativeBindings = proxies.bindings;
     return result;
 }
@@ -330,21 +293,17 @@ export async function analyzeRemoteSources(browserSource: string | Module, esp32
  * 呼出し例：const analysis = await analyzeRemoteSources(browserSource, esp32Source);
  * const build = await createRemoteProgramBuild(analysis);
  * ブラウザ側だけの起動はBrowserRemoteRuntime、一組の開始はPythonBlock/RemoteBleSessionが担当する。
- * 既存version 7/8とAPI指紋を使い、命令・通信形式は変更しない。両イメージの内容と指紋を確認する。
+ * version 7/8と基本機器APIの固定ABIを使い、動的指紋を追加しない。登録と両コードを1組として開始する。
  */
 export async function createRemoteProgramBuild(analysis: RemoteProgramAnalysis, signal?: AbortSignal): Promise<RemoteProgramBuild> {
     signal?.throwIfAborted();
-    const { browser, esp32, registry, apiHash } = analysis;
-    if (registry === undefined || esp32 === undefined || apiHash === undefined
+    const { browser, esp32, registry } = analysis;
+    if (registry === undefined || esp32 === undefined
         || browser.diagnostics.length !== 0 || esp32.diagnostics.length !== 0) {
         throw new Error("診断のないブラウザ／ESP32のRPC解析結果が必要です");
     }
-    if (registry.fingerprint !== await fingerprint(registryDefinition(registry))
-        || browser.api.abiHash !== apiHash || esp32.api.abiHash !== apiHash) {
-        throw new Error("RPCの公開定義と両ソースの解析結果が一致しません");
-    }
     const kernels = await createNumericKernelArtifact(browser, signal);
-    return { executable: false, registry, apiHash, kernels, baseApiHash: analysis.baseApiHash,
+    return { executable: false, registry, kernels,
         browser: generateRemoteDraftBytecode(browser, kernels.manifest),
         esp32: generateRemoteDraftBytecode(esp32), nativeBindings: analysis.nativeBindings };
 }

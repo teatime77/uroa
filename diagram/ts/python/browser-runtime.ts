@@ -260,7 +260,8 @@ export class BrowserRemoteRuntime {
 
     /**
      * ブラウザ成果物のself・関数入口を公開署名へ結び、初期化後の受付まで待つ。
-     * 生成物全体のexecutable=falseはESP32未接続を表す。ここではブラウザ用だけを実行する。
+     * 公開表とイメージは同じbuildから取り、動的ハッシュで再照合しない。printには基本APIの固定ABIを渡す。
+     * executable=falseは専用Startへ渡す印。ここではブラウザ用だけを起動する。
      * signalはstartの完了後も監視し、RPCの全寿命の取消に使う。
      */
     async start(build: RemoteProgramBuild, signal: AbortSignal, status: (text: string) => void,
@@ -279,9 +280,6 @@ export class BrowserRemoteRuntime {
         try {
             this.controller.signal.throwIfAborted();
             const info = build.browser.info;
-            if (info.api.abiHash !== build.apiHash) {
-                throw new Error("ブラウザ成果物のRPC指紋が一致しません");
-            }
             const methods: BrowserRpcMethod[] = [];
             for (const object of build.registry.objects) {
                 const self = info.globals.find(variable => variable.name === object.name);
@@ -305,9 +303,9 @@ export class BrowserRemoteRuntime {
             this.controller.signal.throwIfAborted();
             const print = info.api.functions.find(fn => fn.name === "print");
             const program: BrowserPythonProgram = { bytecode: build.browser.bytes, manifest: build.kernels.manifest,
-                kernelWasm, print: print === undefined ? undefined : { id: print.nativeId, abiHash: build.apiHash },
+                kernelWasm, print: print === undefined ? undefined : { id: print.nativeId, abiHash: info.api.abiHash },
                 globals: info.globals.map(variable => ({ name: variable.name, slot: variable.slot })),
-                rpc: { session: this.session, fingerprint: build.registry.fingerprint, methods } };
+                rpc: { session: this.session, methods } };
             status("ブラウザのRPC受付を準備しています…");
             await new Promise<void>((resolve, reject) => {
                 this.readyResolve = resolve;

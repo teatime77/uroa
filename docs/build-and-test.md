@@ -1,5 +1,32 @@
 # ビルドと回帰テスト
 
+## 通信簡略化4-B：動的指紋の削除と開始セッションへの結付け（2026-11-29）
+
+[段階別計画](diagram/python/rpc-implementation-plan.md)の4-Bを継続し、Python公開定義・動的APIのハッシュ生成、転送、再照合とWorkerへ渡す指紋を削除した。公開定義・両コード・登録表は同じ生成結果から作り、ESP32は登録と同じ接続世代の次のVM開始へRPC表を1回だけ結び付ける。型付き署名と基本APIの固定ABIは維持する。生成した登録ヘッダーを100→4バイトへ短縮し、RPC通信をversion 3へ更新した。両側を一緒に更新し、Pythonを再ビルド・送信する。仕様は[remote.ts](../diagram/ts/python/remote.ts)・[rpc-protocol.ts](../diagram/ts/ble-wifi/rpc-protocol.ts)・[wire.proto](../diagram/rpc/wire.proto)のコメントを参照する。
+
+```powershell
+node diagram/rpc/generate.mjs --esp32
+node diagram/rpc/generate.mjs --check --esp32
+# 今回のホストのメモリー不足に対応した一時設定。既存の環境変数は終了後に復元する。
+$previousNodeOptions=$env:NODE_OPTIONS
+$previousGoMaxProcs=$env:GOMAXPROCS
+try {
+    $env:NODE_OPTIONS=($previousNodeOptions + ' --max-old-space-size=1024').Trim()
+    $env:GOMAXPROCS='2'
+    npm.cmd run verify
+}
+finally {
+    $env:NODE_OPTIONS=$previousNodeOptions
+    $env:GOMAXPROCS=$previousGoMaxProcs
+}
+```
+
+13生成物の照合、型・公開ビルド・成果物確認に成功した（Vite 19.36秒、92 WebGPU資産）。通常設定での初回と単独再実行は、型確認後のVite出力段階で終了コード`0xC0000409`により異常終了した。ESP32の並列ビルドにもメモリー不足が発生し、ホストの空き仮想メモリーは約2GBだった。Webの直接の終了原因は未特定だが、上記の一時設定と個別実行ではverifyが完了した。プロジェクトのビルド設定は変更していない。game import混在2件とBinaryenのNode分岐外部化の既存警告は継続する。
+
+TS 23配置・C++ 25固定配置を変更前と静的に照合し、登録ヘッダーだけが100→4バイトに短縮され、他の全長・位置は同一だった。RPCの7ヘッダーの版が3で揃うことも確認した。通信の互換性を実行確認した結果ではなく、旧RPC版を受け付ける変更でもない。ESP32・ブラウザVMのコマンドと結果は[別リポジトリーの記録](../../esp32/docs/build-and-test.md)を参照する。
+
+従来と同じ範囲の保守対象は6,950→6,931行（uroa -7、ESP32 -12）。定義は1,294→1,291行、生成器は1,174行で同じ、手書き総量は9,418→9,396行（22行減少）。補助のremote.tsは別集計で31行、範囲外のブラウザRuntime・ABIは計4行減少した。変更した手書きソース全体では57行減だが、過去の比較範囲を拡張して総量へ混算しない。集計と残作業は段階別計画を参照する。テストの作成・実行、ブラウザ操作・実BLE／Wi-Fi・Upload・実機確認は行っていない。4-Bの操作別振分け・Snapshot等は残作業で、Future・配列・Python RPCのWi-Fi配送は未着手。
+
 ## 通信簡略化4-B：Python RPC登録・Result／要求Eventの生成接続（2026-11-29）
 
 [段階別計画](diagram/python/rpc-implementation-plan.md)の4-Bを継続し、Python RPC登録をコード・PC一覧と共通の段階転送へ接続した。[wire.proto](../diagram/rpc/wire.proto)の宣言から16ビットの全長・位置、Resultの対応照合、Eventの世代・空・要求・エラー判定と返信を生成する。専用の登録手順・結果待ち・個別照合を削除し、ESP32は既存の固定登録バッファーを共通受信器へ渡す。動的指紋・要求キュー・Worker受付ACKは引き続き所有者が管理する。仕様は生成元と[rpc-protocol.ts](../diagram/ts/ble-wifi/rpc-protocol.ts)等のソースコメントを参照する。

@@ -7,14 +7,15 @@ import "options.proto";
 // codecは部分領域を扱い、bytesは借用する。所有・全長・順序・接続世代は各転送処理が管理する。
 // コード転送version=3、Bundle version=2、Debug Control/Result version=2、Event version=3。通信CRCと自動再送を使わない。
 // BEGINはTransferHeaderだけ。DebugBeginはヘッダーと個数だけ。内容は受信位置・全長を確認してから採用する。
-// Python RPC Control/Result/Event・登録表はversion=2。登録BEGINも全長だけを持ち、通信CRCを使わない。
+// Python RPC Control/Result/Event・登録表はversion=3。登録BEGINも全長だけを持ち、通信CRCを使わない。
 // DebugEventのsizeはPausedでSnapshot長、非Pausedで命令数。pcは非PausedのPC、Pausedでは0。stop_idはError時に失敗PC。
 // Snapshotのpayloadはタグ別の生ビット。GC参照の本体・アドレスを送信する変更はしない。
-// Registryの3指紋は固定32バイト。動的Python署名の生成・照合は既存のRemote/VMが担当する。
+// Registryは4バイトヘッダーとnative配置だけ。動的署名ハッシュを生成・送信・照合しない。
 // ts_codec/cpp_codecは必要な方向だけを列挙する。TSのwriteは既存領域、encodeは最終フレームを作る。
 // 版・番号・最大長は生成定義を直接参照する。bytecode命令・値タグとGCの意味はVM側の契約に従う。
 // uploadは段階・固定領域・位置単位を両側へ生成する。wire-transfer.tsが送信順序、
 // ESP32のwire_upload.cppが受信領域を担当し、世代・要求ID・検証後開始は各所有者が担当する。
+// RPC表は登録と同じ接続世代の次の開始に一度だけ使う。通常実行へ戻る場合も先にStopする。
 // RPC登録も同じ段階転送を使う。全長・位置の幅は宣言から取り、ESP32では既存の固定領域を借用する。
 // replyは結果の対応・完了待ち・確定値照合と返信の定数を生成する。Queryの世代照合は省略可能。
 // RPC Eventはnonce照合後に空を判定し、非空のerror・要求種別・ID・引数数を照合する。
@@ -91,7 +92,7 @@ enum RemoteCode {
     RemoteCode_Order = 2 [(uroa.result_message) = "順序不正"];
     RemoteCode_Range = 3 [(uroa.result_message) = "範囲外"];
     RemoteCode_Busy = 4 [(uroa.result_message) = "通信混雑・メモリ不足"];
-    RemoteCode_Mismatch = 5 [(uroa.result_message) = "API指紋不一致"];
+    RemoteCode_Reserved5 = 5 [(uroa.result_message) = "予約値5"];
     RemoteCode_Timeout = 6 [(uroa.result_message) = "期限切れ"];
 }
 
@@ -322,7 +323,7 @@ message RemoteHeader {
     option (uroa.ts_codec) = "encode";
     option (uroa.cpp_codec) = "decode";
     option (uroa.extended_codec) = true;
-    uint32 version = 1 [(uroa.bits) = 8, (uroa.wire_default) = 2];
+    uint32 version = 1 [(uroa.bits) = 8, (uroa.wire_default) = 3];
     uint32 op = 2 [(uroa.bits) = 8];
     uint32 sequence = 3 [(uroa.bits) = 16];
     uint32 nonce = 4 [(uroa.bits) = 32];
@@ -330,7 +331,7 @@ message RemoteHeader {
 
 message RemoteBegin {
     option (uroa.extended_codec) = true;
-    uint32 version = 1 [(uroa.bits) = 8, (uroa.wire_default) = 2];
+    uint32 version = 1 [(uroa.bits) = 8, (uroa.wire_default) = 3];
     uint32 op = 2 [(uroa.bits) = 8];
     uint32 sequence = 3 [(uroa.bits) = 16];
     uint32 nonce = 4 [(uroa.bits) = 32];
@@ -339,7 +340,7 @@ message RemoteBegin {
 
 message RemoteData {
     option (uroa.extended_codec) = true;
-    uint32 version = 1 [(uroa.bits) = 8, (uroa.wire_default) = 2];
+    uint32 version = 1 [(uroa.bits) = 8, (uroa.wire_default) = 3];
     uint32 op = 2 [(uroa.bits) = 8];
     uint32 sequence = 3 [(uroa.bits) = 16];
     uint32 nonce = 4 [(uroa.bits) = 32];
@@ -349,7 +350,7 @@ message RemoteData {
 message RemoteAck {
     option (uroa.cpp_codec) = "decode";
     option (uroa.extended_codec) = true;
-    uint32 version = 1 [(uroa.bits) = 8, (uroa.wire_default) = 2];
+    uint32 version = 1 [(uroa.bits) = 8, (uroa.wire_default) = 3];
     uint32 op = 2 [(uroa.bits) = 8];
     uint32 sequence = 3 [(uroa.bits) = 16];
     uint32 nonce = 4 [(uroa.bits) = 32];
@@ -362,7 +363,7 @@ message RemoteResult {
     option (uroa.ts_codec) = "decode";
     option (uroa.cpp_codec) = "encode";
     option (uroa.extended_codec) = true;
-    uint32 version = 1 [(uroa.bits) = 8, (uroa.wire_default) = 2];
+    uint32 version = 1 [(uroa.bits) = 8, (uroa.wire_default) = 3];
     uint32 op = 2 [(uroa.bits) = 8];
     uint32 sequence = 3 [(uroa.bits) = 16];
     uint32 nonce = 4 [(uroa.bits) = 32];
@@ -380,7 +381,7 @@ message RemoteEvent {
     option (uroa.ts_codec) = "decode";
     option (uroa.cpp_codec) = "encode";
     option (uroa.extended_codec) = true;
-    uint32 version = 1 [(uroa.bits) = 8, (uroa.wire_default) = 2];
+    uint32 version = 1 [(uroa.bits) = 8, (uroa.wire_default) = 3];
     uint32 kind = 2 [(uroa.bits) = 8];
     uint32 nonce = 3 [(uroa.bits) = 32];
     uint32 id = 4 [(uroa.bits) = 32];
@@ -395,12 +396,9 @@ message RegistryHeader {
     option (uroa.ts_codec) = "write";
     option (uroa.cpp_codec) = "decode";
     option (uroa.extended_codec) = true;
-    uint32 version = 1 [(uroa.bits) = 8, (uroa.wire_default) = 2];
+    uint32 version = 1 [(uroa.bits) = 8, (uroa.wire_default) = 3];
     uint32 count = 2 [(uroa.bits) = 8];
     uint32 reserved = 3 [(uroa.bits) = 16];
-    bytes base_hash = 4 [(uroa.fixed_length) = 32, (uroa.max_length) = 32];
-    bytes rpc_hash = 5 [(uroa.fixed_length) = 32, (uroa.max_length) = 32];
-    bytes registry_hash = 6 [(uroa.fixed_length) = 32, (uroa.max_length) = 32];
 }
 
 message RegistryRecord {

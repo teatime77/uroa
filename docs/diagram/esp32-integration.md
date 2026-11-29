@@ -12,6 +12,8 @@ PythonBlockのStartは現在の通信経路で一括転送し、ESP32の検証�
 
 ESP32 VMからブラウザVMを呼び出すRPCは、[段階別実装計画](python/rpc-implementation-plan.md)を参照する。第3段階まで実装し、戻り値なし・整数0〜1引数のBLE通知と、PythonBlockの2ソース開始・停止を接続した。図にブラウザ用・ESP32用を各1個置き、Openで`rpc-notify-browser.py`・`rpc-notify-esp32.py`を読み、ESP32側からStartする。両側の対応版が必要で、Future更新・配列・Wi-Fi配送は後続段階。通信の正本は[rpc-protocol.ts](../../diagram/ts/ble-wifi/rpc-protocol.ts)、ブラウザ・実通信・実機の動作確認は未実施。Plotly.js・Three.js連携はRPC完了後の別作業とする。
 
+4-Bの通信簡略化で、RPC登録の動的指紋を削除し通信version 3へ更新した。ブラウザとファームウェアを一緒に更新し、Pythonコードを再ビルド・送信する。公開メソッドの型検査は維持し、登録と開始の所有で両コードを対応付ける。詳細と確認範囲は段階別実装計画・検証記録を参照する。
+
 ## 現行の参照先
 
 以下の別リポジトリーへのリンクは、uroaとesp32を同じ親フォルダーに配置した場合に有効。uroaだけを取得してもESP32側のソースは含まれない。

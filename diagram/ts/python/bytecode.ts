@@ -1895,7 +1895,8 @@ export function generateDebugBytecode(analysis: PythonAnalysis): PythonDebugBuil
 
 /**
  * remote.ts専用の成果物を生成する。単独実行へ渡さず、RPC登録後に専用経路から開始する。
- * 既存version 7/8のCALL_NATIVE・record配置を使い、RPC専用のAPI指紋で既存登録表と区別する。
+ * 既存version 7/8のCALL_NATIVE・record配置と基本機器APIの固定ABIを使う。
+ * RPC表は同じ生成結果の登録・開始セッションで選び、動的API指紋は作らない。
  * nativeIdはremote.tsが同じ登録情報から割り当てる。BLE整数通知はrpc-protocol.ts、Future更新は後続段階。
  * 命令形式は変更しないため、ESP32の命令長・受信検証・デバッガーの変更はこの段階では不要。
  */

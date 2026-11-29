@@ -155,14 +155,11 @@ export const wireLayouts = {
         }
     },
     "RegistryHeader": {
-        "byteLength": 100,
+        "byteLength": 4,
         "offset": {
             "version": 0,
             "count": 1,
-            "reserved": 2,
-            "baseHash": 4,
-            "rpcHash": 36,
-            "registryHash": 68
+            "reserved": 2
         }
     },
     "RegistryRecord": {
@@ -271,27 +268,27 @@ export const wireDefaults = {
         "version": 6
     },
     "RemoteHeader": {
-        "version": 2
+        "version": 3
     },
     "RemoteBegin": {
-        "version": 2
+        "version": 3
     },
     "RemoteData": {
-        "version": 2
+        "version": 3
     },
     "RemoteAck": {
-        "version": 2
+        "version": 3
     },
     "RemoteResult": {
-        "version": 2,
+        "version": 3,
         "reserved": 0,
         "extra": 0
     },
     "RemoteEvent": {
-        "version": 2
+        "version": 3
     },
     "RegistryHeader": {
-        "version": 2
+        "version": 3
     },
     "TelemetryHeader": {
         "version": 3
@@ -406,7 +403,7 @@ export const wireValues = {
         "Order": 2,
         "Range": 3,
         "Busy": 4,
-        "Mismatch": 5,
+        "Reserved5": 5,
         "Timeout": 6
     },
     "RemoteOperation": {
@@ -472,17 +469,12 @@ export const wireMessages: Readonly<Record<string, Readonly<Record<number, strin
         "2": "順序不正",
         "3": "範囲外",
         "4": "通信混雑・メモリ不足",
-        "5": "API指紋不一致",
+        "5": "予約値5",
         "6": "期限切れ"
     }
 };
 
 export const wireLimits = {
-    "RegistryHeader": {
-        "baseHash": 32,
-        "rpcHash": 32,
-        "registryHash": 32
-    },
     "ProgramFrame": {
         "payload": 1014
     },
@@ -934,14 +926,11 @@ export interface WireRegistryHeader {
     version: number;
     count: number;
     reserved: number;
-    baseHash: Uint8Array;
-    rpcHash: Uint8Array;
-    registryHash: Uint8Array;
 }
 
 /** 必要な整数幅を検査して既存領域へ書く。 */
 export function writeRegistryHeader(view: DataView, offset: number, packet: WireRegistryHeader): void {
-    region(view, offset, 100);
+    region(view, offset, 4);
     if (!Number.isInteger(packet.version) || packet.version < 0 || packet.version > 255) {
         throw new RpcError(RpcCode.InvalidArgument, "RegistryHeader.versionが整数幅の範囲外です。");
     }
@@ -954,18 +943,6 @@ export function writeRegistryHeader(view: DataView, offset: number, packet: Wire
         throw new RpcError(RpcCode.InvalidArgument, "RegistryHeader.reservedが整数幅の範囲外です。");
     }
     view.setUint16(offset + 2, packet.reserved, true);
-    if (packet.baseHash.byteLength !== 32) {
-        throw new RpcError(RpcCode.InvalidArgument, "RegistryHeader.baseHashの長さが不正です。");
-    }
-    new Uint8Array(view.buffer, view.byteOffset + offset + 4, 32).set(packet.baseHash);
-    if (packet.rpcHash.byteLength !== 32) {
-        throw new RpcError(RpcCode.InvalidArgument, "RegistryHeader.rpcHashの長さが不正です。");
-    }
-    new Uint8Array(view.buffer, view.byteOffset + offset + 36, 32).set(packet.rpcHash);
-    if (packet.registryHash.byteLength !== 32) {
-        throw new RpcError(RpcCode.InvalidArgument, "RegistryHeader.registryHashの長さが不正です。");
-    }
-    new Uint8Array(view.buffer, view.byteOffset + offset + 68, 32).set(packet.registryHash);
 }
 
 export interface WireRegistryRecord {
@@ -1411,7 +1388,7 @@ export function acceptRemoteResult(view: DataView, expected: Pick<WireRemoteResu
         throw new Error("通信結果の長さが不正です。");
     }
     const result = readRemoteResult(view);
-    if (result.version !== 2) {
+    if (result.version !== 3) {
         throw new Error("通信結果の形式が不正です。");
     }
     if (result.op !== expected.op || result.sequence !== expected.sequence || result.nonce !== expected.nonce) {
@@ -1428,7 +1405,7 @@ export function acceptRemoteEvent(view: DataView, expected: Pick<WireRemoteEvent
         throw new Error("通信結果の長さが不正です。");
     }
     const result = readRemoteEvent(view);
-    if (result.version !== 2 || (result.kind !== 0 && (result.argc > 1))) {
+    if (result.version !== 3 || (result.kind !== 0 && (result.argc > 1))) {
         throw new Error("通信結果の形式が不正です。");
     }
     if (result.nonce !== expected.nonce) {

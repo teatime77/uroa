@@ -2,6 +2,8 @@
  * ブラウザ受付・BLE公開定義・ESP32の開始を1組として所有する。
  * device-rpc.tsの共通APIから既存のBLE通信を呼ぶ。rpc-protocol.tsが通信契約、
  * BrowserRemoteRuntimeがメソッド実行、PythonBlockが編集と全体Stopを担当する。
+ * 同じbuildからブラウザ受付とRPC登録を作り、PythonBlockが続いてそのbuildのESP32コードを転送・開始する。
+ * 登録の再使用・別接続との混在は実行世代とESP32の1回限りの開始で拒否し、動的指紋を送らない。
  * 第3段階は整数通知だけ。Worker受付後にACKし、メソッド失敗は表示と全体停止へ伝える。
  */
 import { diagramDevice } from "../ble-wifi/device-connection";

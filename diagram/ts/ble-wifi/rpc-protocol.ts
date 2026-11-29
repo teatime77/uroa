@@ -3,25 +3,28 @@
  * bytecode_rpc.h/.cppが設定・要求キュー、uroa_ble.h/.cppがGATT、device-connection.tsが接続世代と
  * 通常指令との共通待ち列、python/remote-session.tsがブラウザVMとの仲介を担当する。
  * 固定領域・登録レコードとResult／Event照合はwire.protoから生成し、段階転送・結果待ちはwire-transfer.tsを使う。
- * 動的署名・指紋・連番・nonce・Worker受付ACKは本ファイルと既存の所有者が検査する。
+ * 型付き署名はPython解析とWorker受付に使う。動的指紋は持たず、連番・nonce・Worker受付ACKを所有者が扱う。
  * Control=f364140d(Write)、Result=f364140e(Read)、Event=f364140f(Read)。UUID末尾は既存Serviceと共通。
- * 全パケットは20バイト以下、整数はlittle endian。Controlはversion:u8=2,op:u8,seq:u16,nonce:u32。
+ * 全パケットは20バイト以下、整数はlittle endian。Controlはversion:u8=3,op:u8,seq:u16,nonce:u32。
  * BEGIN(1)はtotal:u16@8の10バイト。通信CRCは使わない。DATA(2)はoffset:u16@8,data@10で11〜20バイト。
  * COMMIT(3)・END(5)は8バイト、ACK(4)はrequestId:u32@8の12バイト。連番は非0で折り返さない。
- * Resultは20バイト。版は2、Controlのop・seq・nonceをechoし、code:u8@8,state:u8@9,received:u16@10、残り0。
- * code=0成功/1形式/2順序/3範囲/4混雑/5指紋不一致/6期限。state=0未登録/1受信/2登録済み。
- * 設定はversion:u8=2,count:u8,予約0:u16,baseApiHash[32]@4,rpcApiHash[32]@36,registryHash[32]@68、
- * 各10バイトのnativeId:u16,objectId:u16,methodId:u16,classId:u16,argc:u8,予約0:u8が@100から続く。
+ * Resultは20バイト。版は3、Controlのop・seq・nonceをechoし、code:u8@8,state:u8@9,received:u16@10、残り0。
+ * code=0成功/1形式/2順序/3範囲/4混雑/5予約/6期限。state=0未登録/1受信/2登録済み。
+ * 設定はversion:u8=3,count:u8,予約0:u16の4バイトヘッダー。指紋は送らない。
+ * 各10バイトのnativeId:u16,objectId:u16,methodId:u16,classId:u16,argc:u8,予約0:u8が@4から続く。
  * methodId=0は代理取得、その他はNone戻り値。追加nativeIdは基本APIの最大ID直後から連続させる。
  * Eventは20バイト。version:u8@0,kind:u8@1(0空/1要求/2障害),nonce:u32@2,id:u32@6,object:u16@10,
  * method:u16@12,argc:u8@14,error:u8@15,int32@16。先頭要求をACKまで保持し、Readで全件配送する。
  * ACKはWorker受付までを表し、メソッド完了ではない。通常終了後も未ACK要求を保持する。
- * ESP32の送信キュー8件・設定420バイト/32binding、設定受信2.5秒・要求配送5秒を上限とする。
+ * ESP32の送信キュー8件・設定324バイト/32binding、設定受信2.5秒・要求配送5秒を上限とする。
  * ブラウザは100msごとにReadする。通知の欠落に依存せず、自動再送・自動再実行はしない。
  * nonceは開始ごとに更新し、設定はVM開始1回に使う。Stop・切断・経路変更では設定と要求を破棄する。
  * 一組のStopは通常のVM_STOPを送り、WorkerのC復帰待ちと独立させる。ENDも登録を破棄する管理操作。
- * baseApiHashは既存バックエンドと照合し、rpcApiHashは登録表とコードの対応を照合する。
- * 署名のハッシュ生成はremote.tsが担当し、ファームウェアは受信した公開名のハッシュを再計算しない。
+ * remote.tsの同じ生成結果から公開表・両コードを作り、remote-session.tsが登録と転送・開始を一組として所有する。
+ * ESP32は有効な登録を同じ接続世代の次のVM開始へ一度だけ結び付ける。旧接続・未確定・再使用は拒否する。
+ * 登録がない通常実行は基本APIを選ぶ。RPC登録中に通常実行へ切り替える場合も先にStopする。
+ * 基本機器APIとの互換性はバイトコード内の固定ABIとVMで確認し、登録転送へ重複した指紋を送らない。
+ * version 2以前へフォールバックしない。ブラウザとファームウェアを一緒に更新する。
  */
 import { uploadWire, waitWireResult } from "./wire-transfer";
 import * as wire from "./device-wire.generated";
@@ -50,14 +53,6 @@ export const rpcProtocol = {
     maxBindings: wire.wireLimits.Registry.records, pollMs: wire.wireLimits.RemoteDelivery.pollMs,
 } as const;
 
-/** 16進指紋をバイト列へ変換し、不正な生成物を登録前に拒否する。 */
-function hashBytes(hash: string): Uint8Array {
-    if (!/^[0-9a-f]{64}$/.test(hash)) {
-        throw new Error("RPCのAPI指紋が不正です");
-    }
-    return Uint8Array.from(hash.match(/../g)!, byte => Number.parseInt(byte, 16));
-}
-
 /** 第3段階で実行可能な署名だけを登録する。未対応async・型・個数は送信前に拒否する。 */
 export function encodeRpcConfiguration(build: RemoteProgramBuild): Uint8Array {
     const bindings = build.nativeBindings;
@@ -66,8 +61,7 @@ export function encodeRpcConfiguration(build: RemoteProgramBuild): Uint8Array {
     }
     const data = new Uint8Array(wire.wireLayouts.RegistryHeader.byteLength + bindings.length * wire.wireLayouts.RegistryRecord.byteLength);
     const view = new DataView(data.buffer);
-    wire.writeRegistryHeader(view, 0, { version: rpcProtocol.version, count: bindings.length, reserved: 0,
-        baseHash: hashBytes(build.baseApiHash), rpcHash: hashBytes(build.apiHash), registryHash: hashBytes(build.registry.fingerprint) });
+    wire.writeRegistryHeader(view, 0, { version: rpcProtocol.version, count: bindings.length, reserved: 0 });
     for (const [index, binding] of bindings.entries()) {
         const object = build.registry.objects.find(item => item.id === binding.objectId)!;
         const owner = build.esp32.info.api.classes.find(item => item.name === `$remote.${object.name}`)!;

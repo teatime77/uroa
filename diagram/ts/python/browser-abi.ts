@@ -31,12 +31,10 @@ export interface BrowserRpcMethod {
     /** ブラウザ本体の戻り値型。 */
     result: RemoteValueType;
 }
-/** 初期化終了後もVMとイメージを保持するRPCの公開情報。 */
+/** 同じ生成結果の公開表とイメージをWorkerで一組として保持する。対応は実行世代で管理する。 */
 export interface BrowserRpcProgram {
     /** Runtimeが開始ごとに採番し、全要求・応答へ付ける世代。 */
     session: number;
-    /** 同じ2ソースの公開定義の指紋。 */
-    fingerprint: string;
     /** このWorkerで呼べるメソッドだけの表。 */
     methods: BrowserRpcMethod[];
 }
