@@ -6,6 +6,7 @@
  */
 import { generateRecords } from "./records-generator.mjs";
 import { codecDirections } from "./codec-directions.mjs";
+import { generateUploads } from "./upload-generator.mjs";
 export function generateWire(root) {
     const option = (item, name, fallback) => item.options?.[`(uroa.${name})`] ?? fallback;
     const types = [root.lookup("uroa.wire"), root.lookup("uroa.device")].flatMap(space => space.nestedArray)
@@ -159,5 +160,6 @@ export function encode${name}(packet: Wire${name}, tail?: Uint8Array): Uint8Arra
                     ...Array.from({ length: field.length }, (_, index) => `            out[${field.offset + index}] = static_cast<uint8_t>(${field.name}Value${index ? ` >> ${8 * index}` : ""});`)]),
             "        }"] : []), ""]), "    }", "}", ""].join("\n");
     const records = generateRecords(root, layouts, types);
-    return { ts: ts + records.ts, cppHeader: cppHeader + records.cppH, cpp: cpp + records.cpp };
+    const uploads = generateUploads(types, layouts, values);
+    return { ts: ts + records.ts + uploads.ts, cppHeader: cppHeader + records.cppH + uploads.cppHeader, cpp: cpp + records.cpp };
 }

@@ -2,25 +2,21 @@
  * Python一括転送version=3の中心契約。バイナリversion=7だけを扱う。形式はpython/bytecode.tsを参照する。
  * control-connection.tsがキュー・期限・計測、device-connection.tsが所有権・表示・監視、
  * python-block.tsが同一生成のコードとPC一覧、ESP32のbytecode_receiver.cppが検証、main.cppが開始を担当する。
- * フレーム・Bundle・Resultの配置はwire.protoから生成し、分割反復はwire-transfer.tsを共有する。
+ * フレーム・Bundle・Resultと転送の接続表はwire.protoから生成し、段階転送・結果待ちはwire-transfer.tsを共有する。
  * 通信CRCと再送は持たず、連番・位置・確定結果と開始順序を管理する。
  * Receiptは同じ接続のprogramRevisionと長さを保持し、コードのハッシュは持たない。
  */
-import { forWireChunks } from "./wire-transfer";
+import { uploadWire, waitWireResult } from "./wire-transfer";
 import * as wire from "./device-wire.generated";
-import {
-    bytecodeFunctionRecordLength, bytecodeHeaderLength, bytecodeMaxLength,
-    bytecodeSignature, bytecodeStringRecordLength, bytecodeVersion, bytecodeTypeRecordLength
-} from "../python/bytecode.js";
+import { bytecodeHeaderLength, bytecodeMaxLength, bytecodeVersion } from "../python/bytecode.js";
 
 /** 一括転送の上限。BLEの実サイズはResultから決定する。 */
 export const bytecodeTransfer = {
     version: wire.wireDefaults.TransferHeader.version, maxLength: bytecodeMaxLength,
     packetLength: wire.wireLayouts.TransferHeader.byteLength + wire.wireLimits.ProgramFrame.payload,
-    headerLength: wire.wireLayouts.TransferHeader.byteLength, resultLength: wire.wireLayouts.TransferResult.byteLength,
+    resultLength: wire.wireLayouts.TransferResult.byteLength,
     timeoutMs: 2500,
-    begin: wire.wireValues.TransferOperation.Begin, data: wire.wireValues.TransferOperation.Data,
-    commit: wire.wireValues.TransferOperation.Commit, abort: wire.wireValues.TransferOperation.Abort,
+    commit: wire.wireValues.TransferOperation.Commit,
     ready: wire.wireValues.TransferState.Ready, started: wire.wireValues.TransferState.Started,
 } as const;
 
@@ -92,9 +88,10 @@ export interface BytecodeProgress {
 
 
 /**
- * 転送上限・version=7ヘッダー・本体型表・文字列領域を検査する。全命令の検証は受信側で行う。
+ * 共通入口ControlConnection.sendBytecode()だけで転送長・対応版を検査する。
+ * 型表・関数表・文字列表・UTF-8・命令／PCの詳細検証はESP32が採用前に行う。
  * @param bytes 生成済みのイメージ。
- * @throws {Error} 形式・型・長さが不正な場合。
+ * @throws {Error} 長さまたは対応版が不正な場合。
  */
 export function checkBytecodeTransfer(bytes: Uint8Array): void {
     if (bytes.byteLength < bytecodeHeaderLength || bytes.byteLength > bytecodeTransfer.maxLength) {
@@ -103,95 +100,6 @@ export function checkBytecodeTransfer(bytes: Uint8Array): void {
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     if (view.getUint16(2, true) !== bytecodeVersion) {
         throw new Error("バイトコードはversion=7だけに対応しています。");
-    }
-    const headerLength = bytecodeHeaderLength;
-    const functionRecordLength = bytecodeFunctionRecordLength;
-    const codeLength = view.getUint32(8, true);
-    const stringCount = view.getUint16(16, true);
-    const dataLength = view.getUint32(20, true);
-    const functionCount = view.getUint16(6, true);
-    const typeCount = view.getUint16(56, true);
-    const typeLength = view.getUint32(60, true);
-    const typeOffset = headerLength + functionCount * functionRecordLength;
-    const codeOffset = typeOffset + typeLength;
-    const tableOffset = codeOffset + codeLength;
-    const dataOffset = tableOffset + stringCount * bytecodeStringRecordLength;
-    if (view.getUint16(0, true) !== bytecodeSignature
-        || view.getUint16(12, true) !== 0 || view.getUint16(14, true) !== 6
-        || view.getUint16(18, true) !== 6 || view.getUint16(58, true) > view.getUint16(4, true)
-        || typeLength < typeCount * bytecodeTypeRecordLength
-        || codeLength < 1 || codeLength > 65536
-        || bytes.byteLength !== dataOffset + dataLength) {
-        throw new Error("バイトコードのヘッダーまたは長さが不正です。");
-    }
-    const typeIds = new Set<number>();
-    let fieldOffset = typeCount * bytecodeTypeRecordLength;
-    let previousId = 0;
-    for (let index = 0; index < typeCount; index++) {
-        const record = typeOffset + index * bytecodeTypeRecordLength;
-        const id = view.getUint16(record, true);
-        const bytes = view.getUint16(record + 2, true) * 4;
-        const kind = view.getUint8(record + 8);
-        const rank = view.getUint8(record + 9);
-        if (id <= previousId || view.getUint32(record + 4, true) !== fieldOffset || bytes > typeLength - fieldOffset
-            || view.getUint8(record + 11) !== 0 || view.getUint16(record + 14, true) !== 0 || kind > 3
-            || (kind === 0 ? rank !== 0 : rank < 1 || rank > 4 || bytes !== 0)) {
-            throw new Error("本体型表のID・配置・長さが不正です。");
-        }
-        typeIds.add(id);
-        previousId = id;
-        fieldOffset += bytes;
-    }
-    if (fieldOffset !== typeLength) {
-        throw new Error("本体フィールド表の長さが一致しません。");
-    }
-    for (let index = 0; index < typeCount; index++) {
-        const record = typeOffset + index * bytecodeTypeRecordLength;
-        const tag = view.getUint8(record + 10);
-        const id = view.getUint16(record + 12, true);
-        if (view.getUint8(record + 8) === 3
-            ? ![3, 7, 8].includes(tag) || (tag === 3 ? id !== 0 : id === 0) || tag === 8 && !typeIds.has(id)
-            : tag !== 0 || id !== 0) {
-            throw new Error("object配列の要素型・参照先が不正です。");
-        }
-    }
-    for (let offset = typeCount * bytecodeTypeRecordLength; offset < typeLength; offset += 4) {
-        const kind = view.getUint8(typeOffset + offset);
-        const flags = view.getUint8(typeOffset + offset + 1);
-        const id = view.getUint16(typeOffset + offset + 2, true);
-        if (![1, 2, 3, 6, 7, 8].includes(kind) || (flags & ~3) !== 0 || ([7, 8].includes(kind) ? id === 0 : id !== 0)
-            || kind === 8 && !typeIds.has(id)) {
-            throw new Error("本体フィールドの型・権限が不正です。");
-        }
-    }
-    for (let index = 0; index < functionCount; index++) {
-        const recordOffset = headerLength + index * functionRecordLength;
-        const args = view.getUint16(recordOffset + 4, true);
-        const locals = view.getUint16(recordOffset + 6, true);
-        const roots = view.getUint16(recordOffset + 10, true);
-        if (view.getUint16(recordOffset + 8, true) === 0 || roots < args || roots > args + locals) {
-            throw new Error("バイトコードの関数表の戻り値スロット数または根の数が不正です。");
-        }
-    }
-    const decoder = new TextDecoder("utf-8", { fatal: true });
-    let expectedOffset = 0;
-    for (let id = 0; id < stringCount; id++) {
-        const recordOffset = tableOffset + id * bytecodeStringRecordLength;
-        const offset = view.getUint32(recordOffset, true);
-        const length = view.getUint32(recordOffset + 4, true);
-        if (offset !== expectedOffset || offset > dataLength || length > dataLength - offset) {
-            throw new Error("バイトコードの文字列表の範囲または連続性が不正です。");
-        }
-        try {
-            decoder.decode(bytes.subarray(dataOffset + offset, dataOffset + offset + length));
-        }
-        catch {
-            throw new Error("バイトコードの文字列データがUTF-8として不正です。");
-        }
-        expectedOffset += length;
-    }
-    if (expectedOffset !== dataLength) {
-        throw new Error("バイトコードの文字列データ長が文字列表と一致しません。");
     }
 }
 
@@ -206,6 +114,7 @@ export function checkBytecodeTransfer(bytes: Uint8Array): void {
  * Resultのrevisionとコード長をReceiptへ渡す。開始受付は実行終了を表さない。
  * BLEのframe上限はResultから取得し、Wi-Fiは生成した上限を使う。
  * 取消・停止・切断の扱いは呼出元の所有者が管理する。
+ * inputはControlConnectionが入口で検査・コピーして所有する不変の転送対象を借用する。
  *
  * 進捗sentBytesは書込みAPI完了済みコード量（ESP32確認量ではない）。BEGIN直前から計測しコード量/秒をB/sで表示する。
  * PC・ヘッダーの量を除き時間には全送信・最終Read・キュー待ちを含む。250ms間隔、開始・検証待ち・完了は即時通知。
@@ -216,8 +125,7 @@ export async function uploadBytecode(
     run: <T>(operation: () => Promise<T>) => Promise<T>, check: () => void,
     onProgress?: (progress: BytecodeProgress) => void, deployment?: BytecodeDeployment
 ): Promise<BytecodeReceipt> {
-    checkBytecodeTransfer(input);
-    const bytes = input.slice();
+    const bytes = input;
     const list = (pcs: readonly number[], max: number): number[] => {
         const sorted = [...new Set(pcs)].sort((a, b) => a - b);
         if (sorted.length > max || sorted.some(pc => !Number.isInteger(pc) || pc < 0 || pc > 65535)) {
@@ -262,19 +170,10 @@ export async function uploadBytecode(
             bytesPerSecond: elapsedMs > 0 ? sentBytes * 1000 / elapsedMs : 0, phase });
     };
     report(0, "sending", true);
-    await send(bytecodeTransfer.begin, bundle.length);
-    const chunkLength = frameLength - bytecodeTransfer.headerLength;
-    await forWireChunks(bundle, chunkLength, check, async (chunk, offset) => {
-        await send(bytecodeTransfer.data, offset, chunk);
-        report(Math.max(0, Math.min(bytes.byteLength, offset + chunk.length - wire.wireLayouts.BundleHeader.byteLength)), "sending");
+    await uploadWire(bundle, frameLength, wire.uploadLayouts.Program, send, check, (sent, phase) => {
+        report(Math.max(0, Math.min(bytes.byteLength, sent - wire.wireLayouts.BundleHeader.byteLength)), phase, phase === "validating");
     });
-    report(bytes.byteLength, "validating", true);
-    await send(bytecodeTransfer.commit, bundle.length);
-    const deadline = performance.now() + 10000;
-    while (performance.now() < deadline) {
-        check();
-        const reply = await run(() => channel.readResult());
-        check();
+    return waitWireResult(() => run(() => channel.readResult()), reply => {
         const result = wire.readTransferResult(reply);
         if (reply.byteLength !== bytecodeTransfer.resultLength || result.version !== bytecodeTransfer.version) {
             throw new Error("一括転送Resultが不正です。ファームウェアを更新してください。");
@@ -293,7 +192,6 @@ export async function uploadBytecode(
                 return { byteLength: bytes.byteLength, revision: result.revision };
             }
         }
-        await new Promise<void>(resolve => setTimeout(resolve, 20));
-    }
-    throw new Error("ESP32のPython検証・開始結果がタイムアウトしました。");
+        return undefined;
+    }, check, 10000, 20);
 }

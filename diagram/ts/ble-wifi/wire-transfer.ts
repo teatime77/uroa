@@ -1,8 +1,72 @@
 /**
- * 生成した固定ヘッダーと可変長本体を既存の転送手順へ接続する共有の分割処理。
- * CRC・連番・最終ACK・再送や進捗の意味は各プロトコルの所有者が扱う。
+ * .protoから生成したuploadLayoutsを使う、コード・PC一覧の共通段階転送と結果待ち。
+ * BEGIN/DATA/COMMIT、位置・受付数の照合、失敗時の中断をここへまとめる。
+ * ヘッダーのID・世代・連番、コード検証後の開始は各所有者が扱う。CRCと自動再送は持たない。
  * 本体は借用し、送信用の最終フレームだけを生成codecが確保する。
  */
+import { uploadLayouts } from "./device-wire.generated";
+
+/** 操作・領域の接続表。新しい転送方式の設定言語ではなく、既存3転送の生成値だけを受け取る。 */
+type UploadLayout = typeof uploadLayouts[keyof typeof uploadLayouts];
+
+/**
+ * 位置は宣言した要素単位、onProgressは送信済みバイト数。sendは操作ごとに共通待ち列を返す。
+ * acknowledgeEachでは各DATAとCOMMITの受付数を照合する。コードはCOMMIT後に別の確定Resultを待つ。
+ * 失敗時は部分受信を中断し、切断・取消等で送れない場合は元のエラーを返す。
+ */
+export async function uploadWire(bytes: Uint8Array, frameLength: number, layout: UploadLayout,
+    send: (op: number, position: number, body: Uint8Array) => Promise<number | void>, check: () => void,
+    progress?: (sent: number, phase: "sending" | "validating") => void): Promise<void> {
+    const total = bytes.length / layout.unitBytes;
+    const exchange = async (op: number, position: number, part: Uint8Array = new Uint8Array()): Promise<void> => {
+        const prefix = op === layout.begin ? layout.beginLength : op === layout.data ? layout.dataLength : layout.headerLength;
+        const offset = op === layout.begin ? layout.sizeOffset : layout.offsetOffset;
+        let body = part;
+        if (prefix > layout.headerLength) {
+            body = new Uint8Array(prefix - layout.headerLength + part.length);
+            new DataView(body.buffer).setUint32(offset - layout.headerLength, position, true);
+            body.set(part, prefix - layout.headerLength);
+        }
+        const accepted = await send(op, position, body);
+        if (layout.acknowledgeEach && op !== layout.begin && op !== layout.abort
+            && accepted !== position + part.length / layout.unitBytes) {
+            throw new Error("段階転送の受付件数が一致しません。");
+        }
+    };
+    check();
+    await exchange(layout.begin, total);
+    try {
+        await forWireChunks(bytes, frameLength - layout.dataLength, check, async (part, offset) => {
+            await exchange(layout.data, offset / layout.unitBytes, part);
+            progress?.(offset + part.length, "sending");
+        });
+        progress?.(bytes.length, "validating");
+        await exchange(layout.commit, total);
+    }
+    catch (error) {
+        await exchange(layout.abort, 0).catch(() => undefined);
+        throw error;
+    }
+}
+
+/** Readの最新値が対象要求の結果になるまで待つ。Writeは再送せず、期限・取消は一箇所で扱う。 */
+export async function waitWireResult<T>(read: () => Promise<DataView>, accept: (view: DataView) => T | undefined,
+    check: () => void, timeoutMs: number, intervalMs: number): Promise<T> {
+    const deadline = performance.now() + timeoutMs;
+    while (performance.now() < deadline) {
+        check();
+        const view = await read();
+        check();
+        const result = accept(view);
+        if (result !== undefined) {
+            return result;
+        }
+        await new Promise<void>(resolve => setTimeout(resolve, intervalMs));
+    }
+    throw new Error("通信結果がタイムアウトしました。");
+}
+
+/** 本体の借用ビューを順に渡す。Wi-Fi設定・RPC登録等でも既存の反復を共有する。 */
 export async function forWireChunks(bytes: Uint8Array, length: number, check: () => void,
     send: (part: Uint8Array, offset: number) => Promise<void>): Promise<void> {
     if (!Number.isInteger(length) || length <= 0) {

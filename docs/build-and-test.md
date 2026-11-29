@@ -1,5 +1,19 @@
 # ビルドと回帰テスト
 
+## 通信簡略化4-A：共通段階転送への接続（2026-11-29）
+
+[段階別計画](diagram/python/rpc-implementation-plan.md)の4-Aを継続した。コード・行PC・ステップPCの接続表を`.proto`から生成し、共通段階送信・結果Read待ちとESP32の共通受信領域へ接続した。ブラウザの詳細検証の重複と内部コピーを削除し、採用前の詳細検証はESP32へ集約した。仕様は[wire.proto](../diagram/rpc/wire.proto)と[共通転送](../diagram/ts/ble-wifi/wire-transfer.ts)等のソースコメントを参照する。
+
+```powershell
+node diagram/rpc/generate.mjs --esp32
+node diagram/rpc/generate.mjs --check --esp32
+npm.cmd run verify
+```
+
+生成物13ファイルの照合、型・公開ビルド・成果物確認に成功した（Vite 30.70秒、92 WebGPU資産）。game import混在2件とBinaryenのNode分岐外部化の既存警告は継続。Emscripten 4.0.23で共通VMと生成C++も再ビルドし、JS／Wasm／assets.jsonに差分はなかった。ESP32のコマンド・結果は[別リポジトリーの記録](../../esp32/docs/build-and-test.md)を参照する。
+
+コメント・空行を除く保守対象は7,145→7,068行（uroa -76、ESP32 -1）。新設共通処理126行の増加と生成器・定義も含む総量は9,415→9,411行で、4行の減少にとどまる。生成化1からの総量削減目標は未達。4-Aは照合・返信・期限の生成接続が残る進行中として記録した。テストの作成・実行、ブラウザ操作・実BLE／Wi-Fi・Upload・実機確認は行っていない。
+
 ## 通信簡略化4-A：冗長検査・再送の削除（2026-11-28）
 
 [段階別計画](diagram/python/rpc-implementation-plan.md)を教材の単純化方針に沿って改訂した後、4-Aの初回改善を実装した。コード・PC一覧・Snapshot・Python RPC登録表の追加CRCと、デバッグの自動再送・直前要求保持を削除した。正本は[wire.proto](../diagram/rpc/wire.proto)と担当ソースのコメントを参照する。変更した通信はブラウザとファームウェアの同時更新が必要。転送手順そのものの生成・共通化、動的指紋の整理、Future等は未完了／未着手。

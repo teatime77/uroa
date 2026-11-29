@@ -68,6 +68,23 @@ message CommandBinding {
     repeated CommandCase cases = 2;
 }
 
+// コードとPC一覧の実際の段階転送だけを記述する。各配列は同じ順の転送種別に対応する。
+// size/offsetはuint32、unit_bytesはその値1単位のバイト数。認証・VM・実装コードは含めない。
+message UploadBinding {
+    repeated string names = 1;
+    string operations = 2;
+    repeated string begin = 3;
+    repeated string data = 4;
+    repeated string commit = 5;
+    string abort = 6;
+    string begin_packet = 7;
+    string size_field = 8;
+    string data_packet = 9;
+    string offset_field = 10;
+    uint32 unit_bytes = 11;
+    bool acknowledge_each = 12;
+}
+
 // 生成時だけ使う属性。Protocol Buffersのシリアライズは通信に使わない。
 extend google.protobuf.FileOptions {
     uint32 api_version = 51001;
@@ -84,6 +101,7 @@ extend google.protobuf.MessageOptions {
     bool extended_codec = 51108; // 部分領域・固定bytesを扱う共通wire codec。
     RecordSet record_set = 51109;
     bool json_codec = 51110;
+    UploadBinding upload = 51111;
 }
 extend google.protobuf.FieldOptions {
     uint32 bits = 51201;

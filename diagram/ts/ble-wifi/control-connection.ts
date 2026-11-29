@@ -297,6 +297,7 @@ export class ControlConnection {
      * 切断の診断用に転送段階・最後の送信op/sequence・サイズ・例外メッセージも出力する。
      *
      * バイトコード転送の通信・キュー時間の計測とコンソール出力はsendBytecode()が担当する。
+     * 送信入口で長さ・対応版を一度確認し、非同期処理の前にスナップショットを所有する。
      */
     async sendBytecode(input: Uint8Array, signal?: AbortSignal,
         onProgress?: (progress: BytecodeProgress) => void, deployment?: BytecodeDeployment): Promise<BytecodeReceipt> {

@@ -13,6 +13,8 @@ import "options.proto";
 // Registryの3指紋は固定32バイト。動的Python署名の生成・照合は既存のRemote/VMが担当する。
 // ts_codec/cpp_codecは必要な方向だけを列挙する。TSのwriteは既存領域、encodeは最終フレームを作る。
 // 版・番号・最大長は生成定義を直接参照する。bytecode命令・値タグとGCの意味はVM側の契約に従う。
+// uploadは段階・固定領域・位置単位を両側へ生成する。wire-transfer.tsが送信順序、
+// ESP32のwire_upload.cppが受信領域を担当し、世代・要求ID・検証後開始は各所有者が担当する。
 
 // 通信番号はこの列挙を正本とする。生成物はEnumName_接頭辞を除いた名前空間へ配置する。
 enum TransferOperation {
@@ -120,6 +122,12 @@ enum DeviceKind {
 }
 
 message TransferHeader {
+    option (uroa.upload) = {
+        names: "Program" operations: "TransferOperation"
+        begin: "Begin" data: "Data" commit: "Commit" abort: "Abort"
+        begin_packet: "TransferHeader" size_field: "position"
+        data_packet: "TransferHeader" offset_field: "position" unit_bytes: 1
+    };
     option (uroa.ts_codec) = "encode";
     option (uroa.cpp_codec) = "decode";
     option (uroa.extended_codec) = true;
@@ -158,6 +166,13 @@ message BundleHeader {
 }
 
 message DebugHeader {
+    option (uroa.upload) = {
+        names: ["Breakpoints", "Points"] operations: "DebugOperation"
+        begin: ["Begin", "PointsBegin"] data: ["Data", "PointsData"]
+        commit: ["Commit", "PointsCommit"] abort: "Clear"
+        begin_packet: "DebugBegin" size_field: "count"
+        data_packet: "DebugData" offset_field: "index" unit_bytes: 2 acknowledge_each: true
+    };
     option (uroa.ts_codec) = "encode";
     option (uroa.cpp_codec) = "decode";
     option (uroa.extended_codec) = true;
@@ -168,7 +183,6 @@ message DebugHeader {
 }
 
 message DebugBegin {
-    option (uroa.cpp_codec) = "decode";
     option (uroa.extended_codec) = true;
     uint32 version = 1 [(uroa.bits) = 8, (uroa.wire_default) = 2];
     uint32 op = 2 [(uroa.bits) = 8];
@@ -178,7 +192,6 @@ message DebugBegin {
 }
 
 message DebugData {
-    option (uroa.cpp_codec) = "decode";
     option (uroa.extended_codec) = true;
     uint32 version = 1 [(uroa.bits) = 8, (uroa.wire_default) = 2];
     uint32 op = 2 [(uroa.bits) = 8];
@@ -410,12 +423,6 @@ message Offset16 {
     option (uroa.ts_codec) = "encode";
     option (uroa.extended_codec) = true;
     uint32 value = 1 [(uroa.bits) = 16];
-}
-
-message DebugListBody {
-    option (uroa.ts_codec) = "encode";
-    option (uroa.extended_codec) = true;
-    uint32 count = 1 [(uroa.bits) = 32];
 }
 
 message DebugChunkBody {

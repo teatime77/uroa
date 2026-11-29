@@ -208,12 +208,6 @@ export const wireLayouts = {
             "value": 0
         }
     },
-    "DebugListBody": {
-        "byteLength": 4,
-        "offset": {
-            "count": 0
-        }
-    },
     "DebugChunkBody": {
         "byteLength": 8,
         "offset": {
@@ -1101,29 +1095,6 @@ export function encodeOffset16(packet: WireOffset16, tail?: Uint8Array): Uint8Ar
     return bytes;
 }
 
-export interface WireDebugListBody {
-    count: number;
-}
-
-/** 必要な整数幅を検査して既存領域へ書く。 */
-function writeDebugListBody(view: DataView, offset: number, packet: WireDebugListBody): void {
-    region(view, offset, 4);
-    if (!Number.isInteger(packet.count) || packet.count < 0 || packet.count > 4294967295) {
-        throw new RpcError(RpcCode.InvalidArgument, "DebugListBody.countが整数幅の範囲外です。");
-    }
-    view.setUint32(offset + 0, packet.count, true);
-}
-
-/** 固定領域と可変長本体を一度だけコピーして送信用に作る。 */
-export function encodeDebugListBody(packet: WireDebugListBody, tail?: Uint8Array): Uint8Array<ArrayBuffer> {
-    const bytes = new Uint8Array(4 + (tail?.byteLength ?? 0));
-    writeDebugListBody(new DataView(bytes.buffer), 0, packet);
-    if (tail) {
-        bytes.set(tail, 4);
-    }
-    return bytes;
-}
-
 export interface WireDebugChunkBody {
     stopId: number;
     offset: number;
@@ -1315,3 +1286,46 @@ export function readTelemetryRecords(view: DataView): { header: WireTelemetryHea
     }
     return { header, records };
 }
+
+/** .protoの段階転送。位置はunitBytes単位、確定前の内容は機能へ反映しない。 */
+export const uploadLayouts = {
+    "Program": {
+        "begin": 1,
+        "data": 2,
+        "commit": 3,
+        "abort": 4,
+        "headerLength": 10,
+        "beginLength": 10,
+        "dataLength": 10,
+        "sizeOffset": 6,
+        "offsetOffset": 6,
+        "unitBytes": 1,
+        "acknowledgeEach": false
+    },
+    "Breakpoints": {
+        "begin": 1,
+        "data": 2,
+        "commit": 3,
+        "abort": 6,
+        "headerLength": 8,
+        "beginLength": 12,
+        "dataLength": 12,
+        "sizeOffset": 8,
+        "offsetOffset": 8,
+        "unitBytes": 2,
+        "acknowledgeEach": true
+    },
+    "Points": {
+        "begin": 7,
+        "data": 8,
+        "commit": 9,
+        "abort": 6,
+        "headerLength": 8,
+        "beginLength": 12,
+        "dataLength": 12,
+        "sizeOffset": 8,
+        "offsetOffset": 8,
+        "unitBytes": 2,
+        "acknowledgeEach": true
+    }
+} as const;

@@ -20,7 +20,7 @@ import { DeviceInfoMaxLength, type DeviceTelemetry } from "./device-telemetry";
 import { ControlConnection, type ControlCallContext } from "./control-connection";
 import { createControlCalls, type ServoControlInvocation, type ProgramControlInvocation } from "./device-control.generated";
 import { BLEControlTransport, type ControlCharacteristic } from "./ble-control-transport";
-import { checkBytecodeTransfer, type BytecodeReceipt, type BytecodeProgress, type BytecodeDeployment } from "./bytecode-transfer";
+import { type BytecodeReceipt, type BytecodeProgress, type BytecodeDeployment } from "./bytecode-transfer";
 import { PythonDebugTransport, type DebugSnapshot, type DebugEvent, type DebugAction } from "./debug-protocol";
 import type { RpcChannel } from "./rpc-protocol";
 import { RpcTransport } from "./rpc-protocol";
@@ -849,14 +849,14 @@ export class DeviceConnection {
      * 切断・ページ離脱・非表示・ブロック削除・APIのAbortSignalで取り消す。期限超過・取消・送受信エラーでは接続を閉じる。
      *
      * deployment指定時はPC一覧も送り、ESP32の検証・開始結果を待つ。通信契約はbytecode-transfer.tsのuploadBytecode()を参照する。
+     * 転送長・対応版の検査と入力の所有コピーはControlConnection.sendBytecode()へ委譲する。
      * BLEの専用Characteristicは送信時に取得する。両経路の形式・Result照合・制約はbytecode-transfer.tsを参照する。
      */
     private async sendBytecode(bytes: Uint8Array, signal?: AbortSignal, deployment?: BytecodeDeployment): Promise<BytecodeReceipt> {
         if (this.bytecodeSending || this.debuggerSending) {
             throw new Error("バイトコードまたはブレークポイントを送信中です。");
         }
-        checkBytecodeTransfer(bytes);
-        const payload = bytes.slice();
+        const payload = bytes;
         const generation = this.generation;
         const check = () => {
             signal?.throwIfAborted();

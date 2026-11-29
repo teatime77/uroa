@@ -4,9 +4,9 @@
  * 本ファイルが一覧転送と停止値の復号を行う。PythonのStart時の一覧はbytecode-transfer.tsの一括転送に含める。
  * ESP32のbytecode_debugger.cppがloop()で要求を処理し、bytecode_vm.cppが停止値を作る。
  * 要求・結果・Event・Snapshotの固定領域はwire.protoの生成codecを使う。
- * 分割反復はwire-transfer.tsを共有し、PC・停止ID・所有コードの照合は本ファイルに残す。
+ * 段階転送・結果待ちはwire-transfer.tsを共有し、PC・停止ID・所有コードの照合は本ファイルに残す。
  */
-import { forWireChunks } from "./wire-transfer";
+import { uploadWire, waitWireResult } from "./wire-transfer";
 import * as wire from "./device-wire.generated";
 import { type BytecodeReceipt } from "./bytecode-transfer";
 
@@ -451,7 +451,7 @@ export class PythonDebugTransport {
      * ACK確認後にDataをReadする。論理要求は直列化し、別チャンク選択を途中へ挟まない。
      * code: 0成功、1形式、2順序、3範囲、4メモリ、5予約、6不正PC等、7実行中／混雑、8世代／停止失効、9期限。
      */
-    private request(op: number, revision: number, body = new Uint8Array(), signal?: AbortSignal,
+    private request(op: number, revision: number, body: Uint8Array = new Uint8Array(), signal?: AbortSignal,
         readData = false): Promise<{ /** ESP32が確定したプログラムを識別する世代番号。 */ revision: number; /** 通信応答の操作別の値。 */ value: number; /** 通信応答の操作別の補助値。 */ extra: number; /** コピー済みの通信データ。 */ data?: Uint8Array }> {
         const task = this.tail.catch(() => {}).then(async () => {
             this.check(signal);
@@ -462,11 +462,7 @@ export class PythonDebugTransport {
                 return this.channel.writeControl(packet);
             };
             await this.run(write);
-            const deadline = performance.now() + debugProtocol.timeoutMs;
-            while (performance.now() < deadline) {
-                this.check(signal);
-                const reply = await this.run(() => this.channel.readResult());
-                this.check(signal);
+            const response = await waitWireResult(() => this.run(() => this.channel.readResult()), reply => {
                 const result = wire.readDebugResult(reply);
                 if (reply.byteLength !== wire.wireLayouts.DebugResult.byteLength || result.version !== debugProtocol.version || result.state > 5
                     || result.reserved !== 0) {
@@ -482,16 +478,16 @@ export class PythonDebugTransport {
                     if (op !== 4 && response.revision !== revision) {
                         throw new Error("デバッグ対象のプログラムが変わりました。");
                     }
-                    if (readData) {
-                        const chunk = await this.run(() => this.channel.readData());
-                        response.data = new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength).slice();
-                    }
-                    this.check(signal);
                     return response;
                 }
-                await new Promise<void>(resolve => setTimeout(resolve, 8));
+                return undefined;
+            }, () => this.check(signal), debugProtocol.timeoutMs, 8);
+            if (readData) {
+                const chunk = await this.run(() => this.channel.readData());
+                response.data = new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength).slice();
             }
-            throw new Error("デバッグ受付結果がタイムアウトしました。");
+            this.check(signal);
+            return response;
         });
         this.tail = task;
         return task;
@@ -509,33 +505,14 @@ export class PythonDebugTransport {
             || sorted.some(pc => !Number.isInteger(pc) || pc < 0 || pc > 65535)) {
             throw new RangeError("デバッグ用PC一覧の範囲または個数が不正です。");
         }
-        const base = points ? wire.wireValues.DebugOperation.PointsBegin - wire.wireValues.DebugOperation.Begin : 0;
         const bytes = new Uint8Array(sorted.length * 2);
         const values = new DataView(bytes.buffer);
         sorted.forEach((pc, index) => wire.writePc(values, index * 2, { value: pc }));
-        const begin = wire.encodeDebugListBody({ count: sorted.length });
-        await this.request(base + wire.wireValues.DebugOperation.Begin, this.revision, begin, signal);
-        try {
-            await forWireChunks(bytes, 8, () => this.check(signal), async (part, offset) => {
-                const index = offset / wire.wireLayouts.Pc.byteLength;
-                const body = wire.encodeWord32({ value: index }, part);
-                const ack = await this.request(base + wire.wireValues.DebugOperation.Data, this.revision, body, signal);
-                if (ack.value !== index + part.length / 2) {
-                    throw new Error("ブレークポイントの受付件数が不正です。");
-                }
-            });
-            const ack = await this.request(base + wire.wireValues.DebugOperation.Commit, this.revision, undefined, signal);
-            if (ack.value !== sorted.length) {
-                throw new Error("ブレークポイントの確定件数が不正です。");
-            }
-        }
-        catch (error) {
-            // 実行前の部分一覧を残さない。切断時はデバイスの世代変更で破棄される。
-            if (!this.disposed) {
-                await this.request(wire.wireValues.DebugOperation.Clear, this.revision).catch(() => undefined);
-            }
-            throw error;
-        }
+        const layout = points ? wire.uploadLayouts.Points : wire.uploadLayouts.Breakpoints;
+        await uploadWire(bytes, 20, layout, async (op, position, body) => {
+            const ack = await this.request(op, this.revision, body, op === layout.abort ? undefined : signal);
+            return ack.value;
+        }, () => this.check(signal));
     }
 
     /** 元イメージと照合し、ブレークポイントと任意のステップ表を確定してから自動受信を開始する。 */
