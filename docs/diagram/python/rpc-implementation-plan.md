@@ -12,6 +12,8 @@
 
 2026-11-29、共通基盤の宣言を先行作成し、その後、教材として両側を左右対称な`Rpc`・`ByteSender`・`ByteReceiver`・`RpcDeadline`へ揃えた。uroaは`diagram/ts/rpc/`のrpc・byte-sender・byte-receiver・rpc-deadline・rpc-typesの5ファイル、ESP32は`lib/rpc/include/`の対応する5ヘッダーと、includeのみの`src/uroa_rpc.cpp`を置く。両側とも要求は即時受付、完了はtick／takeResultで扱い、Promiseは共通基盤の外側へ分ける。初回宣言のrpc-transfer.ts・wire_upload.h・wire_download.hは削除し、互換ラッパーは作らない。クラス・関数に処理本体はなく、既存の稼働コード・生成元・アプリの接続は変更していない。宣言追加を共通基盤の完成や通信動作確認済みとは扱わない。
 
+続いてtransportとprotocolも左右対称な宣言を作成した。uroaは`diagram/ts/transport/`・`diagram/ts/protocol/`、ESP32は`lib/transport/`・`lib/protocol/`に置く。元のprotocolの8ファイルは内容を変えず`lib/protocol-legacy/`へ退避し、旧生成器のC++出力先と現行アプリの依存先だけを退避先へ変更した。Code・byte列・メソッド参照はprotocol、接続識別はtransportで一度だけ宣言し、RPCから参照する。型付きmessageの本体・codec・I/Oの実装と各機能への移行はまだ行っていない。
+
 ## 1. 今回の到達目標
 
 ESP32上のPythonから、ブラウザVMにある`Remote`派生クラスのオブジェクトを呼び出す。結果が必要な呼出しは、その場で送信を開始してFutureを返し、ESP32の処理を続行する。結果の利用は`result.done`を確認してから行う。spawn、別スレッド、ESP32のタスク切替、awaitは今回導入しない。

@@ -1,33 +1,14 @@
 /**
  * 両端で同じRpc・ByteSender・ByteReceiver・RpcDeadlineが使う公開型の宣言。
- * rpc.tsは配送、byte-sender.tsとbyte-receiver.tsはuint8列、rpc-deadline.tsは共通期限を担当する。
- * パケット配置・番号・上限は実装時にdiagram/rpcから共通生成し、VMや機器の型はここに持たない。
- * transport側の型は次の移行で作成する。現在はdeclareによる宣言だけで、実行可能な値はない。
+ * protocolの共通Code・byte列・メソッド参照を再公開し、同じ型を別に定義しない。
+ * transportは接続識別、rpc.tsは要求管理、送受信器とRpcDeadlineは本体と期限を担当する。
+ * パケット配置・番号・上限は実装時にdiagram/rpcから生成する。現在は宣言だけで実装はない。
  */
 import type { ControlSession } from "../transport/control-transport";
+import type { RpcByteView, RpcCode, RpcMethod, RpcOwnedBytes } from "../protocol/protocol-types";
 import type { Rpc } from "./rpc";
-
-/** Promiseの失敗とFutureのerrorへ対応付ける共通分類。既存の機器結果番号とは別に扱う。 */
-export declare enum RpcCode {
-    /** 成功。 */
-    Ok = 0,
-    /** Stopまたは利用者による取消。 */
-    Cancelled = 1,
-    /** 結果待ちまたは転送無進捗の期限切れ。 */
-    DeadlineExceeded = 2,
-    /** 接続または実行先が利用不能。 */
-    Unavailable = 3,
-    /** 未対応の操作または公開メソッド。 */
-    Unsupported = 4,
-    /** 引数の型・長さ・範囲が不正。 */
-    InvalidArgument = 5,
-    /** 要求数・待ち列・保持容量の上限。 */
-    Busy = 6,
-    /** 機器の拒否またはブラウザVMの実行失敗。 */
-    Device = 7,
-    /** その他の内部失敗。 */
-    Internal = 8,
-}
+export { RpcCode } from "../protocol/protocol-types";
+export type { RpcByteView, RpcMethod, RpcOwnedBytes } from "../protocol/protocol-types";
 
 /** 生成元で一度だけ管理する完成形の共通値。データ型・経路別の期限は設けない。 */
 export declare const rpcLimits: {
@@ -55,22 +36,6 @@ export declare const rpcLimits: {
     readonly pollMs: 100;
 };
 
-/** 借用するuint8列。dataの容量のうちlengthバイトだけが有効。全体コピーはしない。 */
-export interface RpcByteView {
-    /** 呼出し元が有効期間を保証する領域。lengthが0ならundefinedも可。 */
-    data: Uint8Array | undefined;
-    /** 有効なバイト数。 */
-    length: number;
-}
-
-/** 所有を移せるuint8列。成功した受渡し後は元のdataをundefined、lengthを0にする。 */
-export interface RpcOwnedBytes {
-    /** 所有している領域。移譲後は参照・変更しない。別名参照も使用しない。 */
-    data: Uint8Array | undefined;
-    /** 有効なバイト数。dataの容量以下。 */
-    length: number;
-}
-
 /** 接続・実行・要求の識別の値コピー。非同期の結果返送まで保持できる。 */
 export interface RpcContext {
     /** 接続元の経路。transportが持つ現在状態への参照ではない。 */
@@ -83,18 +48,6 @@ export interface RpcContext {
     readonly id: number;
     /** 生成経路表のローカルchannel。 */
     readonly channel: number;
-}
-
-/** 固定サービスまたはPython公開メソッドの参照。通信へ余分な共通ヘッダーは追加しない。 */
-export interface RpcMethod {
-    /** 生成した固定サービスの番号。 */
-    readonly service: number;
-    /** サービスまたは公開オブジェクト内のメソッド番号。 */
-    readonly method: number;
-    /** Browser公開オブジェクトの番号。固定サービスでは0。 */
-    readonly object: number;
-    /** trueなら受付ACK後も実行結果を待つ。 */
-    readonly expectsResult: boolean;
 }
 
 /** requestの即時受付結果。処理完了やPromise／VM Futureではない。 */

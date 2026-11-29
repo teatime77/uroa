@@ -1,7 +1,7 @@
 /**
  * 両端で同じ公開APIを使うRPC共通基盤の宣言。実装と既存通信への接続はまだ行わない。
  * rpc-types.tsは公開型、ByteSender／ByteReceiverはバイト列、RpcDeadlineは共通期限を担当する。
- * transportはI/O、生成したprotocolはcodec・配送表、servicesは機器・VM・UIの処理を担当する。
+ * transportの共通宣言は作成済み。生成したprotocolはcodec・配送表、servicesは機器・VM・UIを担当する。
  * Promise待ちやGATTのRead／Writeは環境別の接続内で扱い、このAPIは受付後すぐ戻る。
  */
 import type { ControlSession, ControlTransport } from "../transport/control-transport";

@@ -12,6 +12,7 @@
  * 段階転送はupload-generatorの接続表から共通手順を使う。追加CRC・自動再送は持たない。
  * wire-generatorはreply宣言から結果照合・返信を、wire-commands-generatorはservice/rpcから要求・振分けを生成する。
  * 専用wire窓口のサーバーは教材側control_rpc.generated.h/.cppへ出力し、Protocolから教材クラスへ依存させない。
+ * 既存C++の生成先は退避したlib/protocol-legacy。新しいlib/protocolの対称な宣言とは混在させない。
  * 認証・セッション世代・VMの状態遷移は既存の通信所有者に残す。
  * 固定値・enum・下限は通常の形式検査へ生成する。C++復号は値を保持し、検査は別関数とする。
  * 既定はWebだけを生成する。--esp32で隣接ESP32のヘッダー・実装も更新・照合する。
@@ -668,10 +669,10 @@ const outputs = [[resolve(directory, "../ts/ble-wifi/device-rpc.generated.ts"), 
     [resolve(directory, "../ts/ble-wifi/device-rpc-codec.generated.ts"), tsCodecSource],
     [resolve(directory, "../ts/ble-wifi/device-control.generated.ts"), controlSource]];
 if (flags.has("--esp32")) {
-    outputs.push([resolve(directory, "../../../esp32/lib/protocol/include/uroa_rpc.generated.h"), cpp]);
-    outputs.push([resolve(directory, "../../../esp32/lib/protocol/src/uroa_rpc.generated.cpp"), cppSource]);
-    outputs.push([resolve(directory, "../../../esp32/lib/protocol/include/uroa_wire.generated.h"), wire.cppHeader]);
-    outputs.push([resolve(directory, "../../../esp32/lib/protocol/src/uroa_wire.generated.cpp"), wire.cpp]);
+    outputs.push([resolve(directory, "../../../esp32/lib/protocol-legacy/include/uroa_rpc.generated.h"), cpp]);
+    outputs.push([resolve(directory, "../../../esp32/lib/protocol-legacy/src/uroa_rpc.generated.cpp"), cppSource]);
+    outputs.push([resolve(directory, "../../../esp32/lib/protocol-legacy/include/uroa_wire.generated.h"), wire.cppHeader]);
+    outputs.push([resolve(directory, "../../../esp32/lib/protocol-legacy/src/uroa_wire.generated.cpp"), wire.cpp]);
     outputs.push([resolve(directory, "../../../esp32/lib/wifi/include/uroa_json.generated.h"), json.cppHeader]);
     outputs.push([resolve(directory, "../../../esp32/lib/wifi/src/uroa_json.generated.cpp"), json.cpp]);
     outputs.push([resolve(directory, "../../../esp32/app/diagram-control/include/control_rpc.generated.h"), serverHeader + wire.serverHeader]);

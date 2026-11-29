@@ -6,6 +6,8 @@
 
 その後、2026-11-29にuroaの`diagram/ts/rpc/`とESP32の`lib/rpc/include/`へ共通基盤の宣言を追加し、教材として両側を`Rpc`・`ByteSender`・`ByteReceiver`・`RpcDeadline`の4クラスへ揃えた。TypeScriptは`declare`、C++はヘッダーの宣言で、処理本体は未実装。既存の通信処理・生成器・アプリの接続は変更していない。以下の配置には今後移行する部分も含む。
 
+続いてtransportとprotocolの公開宣言も対称にした。既存のESP32の`lib/protocol`は8ファイルの内容を変えず`lib/protocol-legacy`へ退避し、新しい`lib/protocol`と`lib/transport`を宣言用に作成した。旧生成器のC++出力先と現行アプリの依存先は退避先へ変更したが、旧codec・通信処理の本体は変更していない。新しい型付きmessageの本体・codec・I/O・RPC処理は未実装である。
+
 作業順と進捗は[rpc-implementation-plan.md](rpc-implementation-plan.md)を参照する。本書は完成時の責任分担と公開APIを定め、既存計画の4-A／4-B、4-C、第5〜7段階の対象を含む。実装は、完成形の契約を確定し、`esp32/lib/rpc`と必要なtransport・生成処理・ブラウザ側共通処理を先に揃えてから、各機能を接続する。機能を順次追加する旧計画の順序を前提にせず、移行途中のアプリ全体のビルドエラーは許容する。実装後の詳細仕様は`.proto`とソースコメントへ反映する。現行のバイト配置・対応範囲を確認するときは、現行ソースのコメントを参照する。
 
 ## 1. 全体的な説明
@@ -75,6 +77,7 @@ esp32/
 │  ├─ wifi/         include/uroa_wifi.h         src/uroa_wifi.cpp
 │  ├─ transport/    include/uroa_transport.h    src/uroa_transport.cpp
 │  ├─ protocol/     include/・src/に通信型と生成codec
+│  ├─ protocol-legacy/ 旧Protocolと生成codecの保存先（移行完了まで利用）
 │  ├─ rpc/          include/uroa_rpc.h          src/uroa_rpc.cpp
 │  │                include/byte_sender.h      include/byte_receiver.h
 │  │                include/rpc_types.h        include/rpc_deadline.h
@@ -106,9 +109,11 @@ esp32/
 | `lib/ble/include/uroa_ble.h`・`src/uroa_ble.cpp` | GATT、ペアリング、Read／Write／Notify。機能別のVM・機器処理を持たない。 |
 | `lib/wifi/include/uroa_wifi.h`・`src/uroa_wifi.cpp` | Wi-Fi、NVS、mDNS、認証、HTTP／WebSocket。カメラHTTP配信の入口もここに置く。 |
 | `lib/transport/include/uroa_transport.h`・`src/uroa_transport.cpp` | 現行`control_transport.*`と`control_session.h`の接続識別を移す。機能専用publishメソッドを共通のchannel指定へ整理する。 |
-| `lib/protocol/include/uroa_protocol.h`・`src/uroa_protocol.cpp` | 優先STOPの識別や計測値の通信値への変換等、残す必要がある小さな補助処理。不要になれば削除する。 |
-| `lib/protocol/include/uroa_rpc.generated.h`・`src/uroa_rpc.generated.cpp` | 固定サービスの通信番号・型・codec。生成物。 |
-| `lib/protocol/include/uroa_wire.generated.h`・`src/uroa_wire.generated.cpp` | 転送・登録・要求・結果・Snapshot等の形式と接続表。生成物。 |
+| `lib/transport/include/transport_types.h` | 接続識別、準備済みdriver、I/O受付結果、受信・送信終了・接続変更の通知。 |
+| `lib/protocol/include/uroa_protocol.h`・`src/uroa_protocol.cpp` | 両側で同じProtocolの宣言。要求・結果・通知・転送・値の変換、channel情報、優先STOP識別。現在の.cppはincludeのみ。 |
+| `lib/protocol/include/protocol_types.h` | Code・byte列・メソッド参照、書込み先、channel情報と生成messageの前方宣言。RPC状態・接続状態には依存しない。 |
+| `lib/protocol-legacy/include/uroa_rpc.generated.h`・`src/uroa_rpc.generated.cpp` | 退避した既存の固定サービス型・codec。現在の生成器とアプリは移行までこちらを使う。 |
+| `lib/protocol-legacy/include/uroa_wire.generated.h`・`src/uroa_wire.generated.cpp` | 退避した既存の転送・登録・Snapshot等の生成物。新しいProtocolの実装済み部分とは扱わない。 |
 | `lib/wifi/include/uroa_json.generated.h`・`src/uroa_json.generated.cpp` | Wi-FiのJSON形式・HTTP経路の対応。生成物。 |
 | `lib/rpc/include/uroa_rpc.h`・`src/uroa_rpc.cpp` | 共通RPC本体。有限の受信待ち列、要求・結果の対応、期限・取消・通知配送。 |
 | `lib/rpc/include/rpc_types.h` | 識別・受付結果・完了結果・バイト列の所有の宣言。Codeと上限は実装時に共通生成へ接続する。 |
@@ -134,6 +139,8 @@ esp32/
 
 | 共通クラス | uroaの宣言 | ESP32の宣言 |
 |---|---|---|
+| `ControlTransport` | `diagram/ts/transport/control-transport.ts` | `lib/transport/include/uroa_transport.h` |
+| `Protocol` | `diagram/ts/protocol/protocol.ts` | `lib/protocol/include/uroa_protocol.h` |
 | `Rpc` | `diagram/ts/rpc/rpc.ts` | `lib/rpc/include/uroa_rpc.h` |
 | `ByteSender` | `diagram/ts/rpc/byte-sender.ts` | `lib/rpc/include/byte_sender.h` |
 | `ByteReceiver` | `diagram/ts/rpc/byte-receiver.ts` | `lib/rpc/include/byte_receiver.h` |
@@ -148,10 +155,15 @@ esp32/
 | `uroa::BleTransport` | `begin(config, callbacks)`、`start()`、`stop()` | BLEの設定・広告・終了。受信は共通transportの受付へ渡す。実装済みクラスを整理して利用する。 |
 | `uroa::WifiNetwork` | `begin(config, callbacks)`、`tick()`、`configure()` | Wi-Fiの開始・状態更新・認証済み設定。GATT／HTTP窓口の入出力はこの層で扱う。 |
 | `ControlSession` | `source`、`generation` | 接続元と接続世代。接続の有効性はドライバーの状態から判定し、同じ状態の複製を増やさない。 |
-| `ControlTransport` | `begin(config, receive, changed)` | BLE／Wi-Fiを共通の受信・接続変更通知へ接続する。 |
+| `ControlTransport` | `begin(config, callbacks)`、`tick(now)`、`stop()` | 準備済みdriverを共通の受信・送信終了・接続変更通知へ接続する。停止時はStopped通知まで参照を保持する。 |
 | 同上 | `currentSession()`、`isCurrent(session)` | 現在の操作権と接続世代を判定する。Wi-Fi設定用の認証済みBLE窓口は、通常の操作権とは別の利用条件で扱う。 |
-| 同上 | `publish(channel, bytes, session)` | 生成した経路表に従って、結果・通知・Read用データを公開する。送信前に古い接続を排除する。 |
+| 同上 | `canUse(channel, session)` | 窓口別の認証・操作権・世代を照合する。認証済みBLE設定と通常操作の利用条件を区別する。 |
+| 同上 | `send(channel, bytes, session)` | 送信またはRead用公開を登録し、即時受付結果とI/O番号を返す。bytesはsent通知まで借用する。通知はローカルI/Oの終了で、相手のRPC受付・実行完了ではない。 |
+| 同上 | `watch(channel, enabled, session)` | 受信を有効化・解除する。ブラウザ側のNotify／ReadとESP32側の受信窓口の違いを内部へ分ける。 |
 | 同上 | `maxPayload(channel, session)` | MTUやHTTP側上限から、今回の送受信で使える長さを計算する。 |
+| `Protocol` | `encodeRequest()`／`decodeRequest()`、`encodeResult()`／`decodeResult()` | 型付き要求・結果と既存フレームの変換。未作成の型付きmessage本体は.protoから生成する。 |
+| 同上 | `encodeNotification()`／`decodeNotification()`、`encodeTransfer()`／`decodeTransfer()` | 通知・転送段階の変換。位置はバイト単位へ正規化し、既存の要素単位との変換も生成する。 |
+| 同上 | `encodeValue()`／`decodeValue()`、`channelInfo()`、`priorityStop()` | Remote値の表現、静的な経路情報、優先STOPの最小識別。待ち列・期限・認証・機能本体は持たない。 |
 | `Rpc`（両側共通） | `begin(transport, bindings)` | 共通transportと生成したサービス接続表を束縛する。具体的な機器・VMクラスは受け取らない。 |
 | 同上 | `enqueue(channel, bytes, session)` | 通信コールバックから呼ぶ。必要な長さと容量を確認して所有領域へ一度コピーする。機能本体は実行しない。 |
 | 同上 | `tick(now)` | ブラウザの定期処理またはESP32のloopで、受信・振分け・期限・配送を有限量だけ進める。 |
@@ -388,8 +400,11 @@ Browserメソッド用の8KiBは共通転送基盤そのものの上限ではな
 | `diagram/rpc/transport.proto` | BLE／Wi-Fi窓口・JSON・HTTP経路の対応。Python RPCを両経路へ接続する。 |
 | `diagram/rpc/options.proto` | 生成に必要な属性。用途が重なる属性や機能別の実装文字列を増やさない。 |
 | `diagram/rpc/generate.mjs`と6個の補助生成器 | 既存の生成入口を維持し、型・codec・クライアント・サーバー接続・経路表を出力する。 |
+| `diagram/ts/protocol/protocol-types.ts`・`protocol.ts` | 共通Code・byte列・メソッド参照、書込み先・channel情報と対称なProtocolの宣言。 |
+| 同`protocol-messages.generated.ts`（今後生成） | 要求・結果・通知・転送・値の型付きmessage本体。現在は未作成。C++側はProtocolRequest等を前方宣言している。 |
+| `diagram/ts/transport/transport-types.ts`・`control-transport.ts` | 接続識別・I/O通知と対称なControlTransportの宣言。具体的なdriver型だけは環境ごとに異なる。 |
 | `diagram/ts/rpc/rpc-types.ts` | 両側共通の識別・即時受付結果・完了結果・所有と生成接続の公開型。現在は宣言のみ。 |
-| 同`rpc.ts` | Rpcの宣言。transport側の型は次の移行で作成するため、まだ解決しないimportを含む。 |
+| 同`rpc.ts` | Rpcの宣言。共通型はprotocolとtransportを参照する。処理本体とdriverへの接続は未実装。 |
 | 同`byte-sender.ts`・`byte-receiver.ts` | 両端で同じuint8列送信器・受信器。現行の専用転送を生成接続と組み合わせて移す。 |
 | 同`rpc-deadline.ts` | 共通期限の宣言。ESP32のrpc_deadline.hと同じ公開メソッドを持つ。 |
 | `diagram/ts/ble-wifi/device-rpc.generated.ts` | 公開API型・操作表。生成物。 |
