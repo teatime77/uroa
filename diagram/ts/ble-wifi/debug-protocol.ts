@@ -4,10 +4,11 @@
  * 本ファイルが一覧転送と停止値の復号を行う。PythonのStart時の一覧はbytecode-transfer.tsの一括転送に含める。
  * ESP32のbytecode_debugger.cppがloop()で要求を処理し、bytecode_vm.cppが停止値を作る。
  * 要求・結果・Event・Snapshotの固定領域はwire.protoの生成codecを使う。
- * 段階転送・結果待ちはwire-transfer.ts、要求・Resultの照合は生成したacceptDebugResultを使う。
+ * 段階転送・結果待ち・ACK後のData読取りと最終領域へのコピーはwire-transfer.tsを使う。
+ * 要求・Resultと操作別の確定値の照合は生成したacceptDebugResultを使う。
  * PC・停止ID・所有コードの照合は本ファイルに残す。
  */
-import { uploadWire, waitWireResult } from "./wire-transfer";
+import { forWireChunks, uploadWire, waitWireResult } from "./wire-transfer";
 import * as wire from "./device-wire.generated";
 import { type BytecodeReceipt } from "./bytecode-transfer";
 
@@ -17,7 +18,7 @@ import { type BytecodeReceipt } from "./bytecode-transfer";
 export const debugProtocol = {
     version: wire.wireDefaults.DebugHeader.version, eventVersion: wire.wireDefaults.DebugEvent.version,
     snapshotVersion: wire.wireDefaults.SnapshotHeader.version, maxBreakpoints: wire.wireLimits.ProgramBundle.breakpoints,
-    maxSnapshotLength: 256 * 1024, paused: 5,
+    maxSnapshotLength: wire.wireLimits.SnapshotTransfer.maxBytes, paused: 5,
     errors: wire.wireMessages.DebugCode
 } as const;
 
@@ -186,7 +187,7 @@ type RunTransport = <T>(operation: () => Promise<T>) => Promise<T>;
 /**
  * Event version=3の長さ・状態別フィールドを検証し、非Pausedの進捗をSnapshotと区別する。
  *
- * Eventは20バイト: version:u8@0=2、state:u8@1、code:u8@2、VM error:u8@3、stopId/errorPc:u32@4、
+ * Eventは20バイト: version:u8@0=3、state:u8@1、code:u8@2、VM error:u8@3、stopId/errorPc:u32@4、
  * revision:u32@8、Snapshot長:u32@12、非PausedのPC:u32@16（Pausedは0）。stateは既存0〜4、Paused=5。
  * Paused到達時に自動取得する。Notify欠落は1秒ごとのEvent Readで回復する。
  * 購読には停止値の全受信前にPausedのEventを渡し、PythonBlockが最大化と取得中の表示を行う。
@@ -227,8 +228,7 @@ function parseEvent(view: DataView): DebugEvent {
         errorPc: progress && state === 4 ? packet.stopId : undefined,
     };
     if (paused && event.code === 0 && (event.stopId === 0 || event.revision === 0
-        || event.byteLength < 28 || event.byteLength > debugProtocol.maxSnapshotLength)
-        || !paused && (event.stopId !== 0 || event.byteLength !== 0)) {
+        || event.byteLength < 28 || event.byteLength > debugProtocol.maxSnapshotLength)) {
         throw new Error("デバッグ停止通知の範囲が不正です。");
     }
     return event;
@@ -246,7 +246,7 @@ function parseEvent(view: DataView): DebugEvent {
  * tag=8はGC本体への不透明な参照でclassIdだけを送り、payload=0。本体ID・フィールド・配列要素は送らない。
  * 既存の数値・文字列・フレーム表示は維持し、GC用のデバッグデータを保持しない。
  * BPチェーンと同一ビルドのCALL・関数範囲からフレームを復元する。最小長28バイト、上限256KiB。
- * @param bytes 同一停止の全データ。
+ * @param bytes 検証済みEventの全長で確保し、共通受信で全件取得した領域。外枠の長さは再検査しない。
  * @param event 停止ID・世代・長さを照合する停止通知。
  * @returns 検証済みの値スロットと文字列。
  * @throws {Error} 版・タグ・型・範囲が不正な場合。
@@ -256,9 +256,6 @@ function decodeSnapshot(bytes: Uint8Array, event: DebugEvent): DebugSnapshot {
     const slotLength = wire.wireLayouts.SnapshotValue.byteLength;
     const stringHeaderLength = wire.wireLayouts.StringHeader.byteLength;
     const countLength = wire.wireLayouts.Word32.byteLength;
-    if (bytes.length < headerLength + countLength || bytes.length !== event.byteLength) {
-        throw new Error("デバッグ停止データの長さが一致しません。");
-    }
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const header = wire.readSnapshotHeader(view);
     const pc = header.pc;
@@ -449,30 +446,26 @@ export class PythonDebugTransport {
      * 予約:u16@6=0、revision:u32@8、value:u32@12、extra:u32@16。
      * STATUSのvalue=0、extra=全体長。DATA/COMMITのvalue=受信／確定個数。
      * CHUNKのvalue=選択offset、extra=Dataの長さ1〜20。Data設定後にACKを公開し、
-     * ACK確認後にDataをReadする。論理要求は直列化し、別チャンク選択を途中へ挟まない。
+     * selectionは確定するvalueと任意のData受信先。位置・長さは生成した照合を使う。
+     * 共通待機がACK確認後にDataを読み、受信先へ直接コピーするまで論理要求を直列化する。
      * code: 0成功、1形式、2順序、3範囲、4メモリ、5予約、6不正PC等、7実行中／混雑、8世代／停止失効、9期限。
      */
     private request(op: number, revision: number, body: Uint8Array = new Uint8Array(), signal?: AbortSignal,
-        readData = false): Promise<{ /** ESP32が確定したプログラムを識別する世代番号。 */ revision: number; /** 通信応答の操作別の値。 */ value: number; /** 通信応答の操作別の補助値。 */ extra: number; /** コピー済みの通信データ。 */ data?: Uint8Array }> {
+        selection?: { value: number; data?: Uint8Array }): Promise<wire.WireDebugResult> {
         const task = this.tail.catch(() => {}).then(async () => {
             this.check(signal);
             const id = this.nextRequestId();
             const packet = wire.encodeDebugHeader({ version: debugProtocol.version, op, request: id, revision }, body);
-            const write = () => {
+            await this.run(() => {
                 this.check(signal);
                 return this.channel.writeControl(packet);
-            };
-            await this.run(write);
-            const expected = { request: id, op, ...(op === wire.wireValues.DebugOperation.Query ? {} : { revision }) };
-            const response: wire.WireDebugResult & { data?: Uint8Array } = await waitWireResult(
+            });
+            const expected = { request: id, op, ...(op === wire.wireValues.DebugOperation.Query ? {} : { revision }),
+                ...(selection ? { value: selection.value } : {}), ...(selection?.data ? { extra: selection.data.byteLength } : {}) };
+            return waitWireResult(
                 () => this.run(() => this.channel.readResult()), reply => wire.acceptDebugResult(reply, expected),
-                () => this.check(signal), wire.uploadLayouts.Breakpoints);
-            if (readData) {
-                const chunk = await this.run(() => this.channel.readData());
-                response.data = new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength).slice();
-            }
-            this.check(signal);
-            return response;
+                () => this.check(signal), wire.uploadLayouts.Breakpoints,
+                selection?.data ? { read: () => this.run(() => this.channel.readData()), target: selection.data } : undefined);
         });
         this.tail = task;
         return task;
@@ -558,10 +551,7 @@ export class PythonDebugTransport {
         this.invalidateSnapshot();
         const body = wire.encodeWord32({ value: snapshot.stopId });
         try {
-            const ack = await this.request(debugActions[action], this.revision, body, signal);
-            if (ack.value !== snapshot.stopId) {
-                throw new Error("デバッグ操作の停止IDが一致しません。");
-            }
+            await this.request(debugActions[action], this.revision, body, signal, { value: snapshot.stopId });
         }
         catch (error) {
             // ACKだけが失われた場合も、現在のEventから実際の停止・実行状態を復旧する。
@@ -667,27 +657,22 @@ export class PythonDebugTransport {
      * 再開は現在の到達だけを消費し、ループの次周は同じPCでも停止する。NativePendingの再試行は到達に数えない。
      */
     private async download(event: DebugEvent, epoch: number): Promise<void> {
-        const bytes = new Uint8Array(event.byteLength);
-        for (let offset = 0; offset < bytes.length;) {
+        const check = () => {
             this.check();
             if (epoch !== this.epoch) {
-                return;
+                throw new DOMException("停止データの取得を取り消しました。", "AbortError");
             }
+        };
+        const bytes = new Uint8Array(event.byteLength);
+        await forWireChunks(bytes, wire.wireLimits.SnapshotTransfer.chunkBytes, check, async (target, offset) => {
             const body = wire.encodeDebugChunkBody({ stopId: event.stopId, offset });
-            const reply = await this.request(wire.wireValues.DebugOperation.Chunk, event.revision, body, undefined, true);
-            const expected = Math.min(20, bytes.length - offset);
-            if (reply.value !== offset || reply.extra !== expected || reply.data?.length !== expected) {
-                throw new Error("停止データのチャンク位置または長さが不正です。");
-            }
-            bytes.set(reply.data, offset);
-            offset += expected;
-        }
+            await this.request(wire.wireValues.DebugOperation.Chunk, event.revision, body, undefined, { value: offset, data: target });
+        });
         // 最終チャンク後にもデバイスの停止ID・版を照合し、Stop/再開始との競合を検出する。
-        const latest = parseEvent(await this.run(() => this.channel.readEvent()));
-        this.check();
-        if (epoch !== this.epoch) {
-            return;
-        }
+        check();
+        const value = await this.run(() => this.channel.readEvent());
+        check();
+        const latest = parseEvent(value);
         if (latest.state !== 5 || latest.code !== 0 || latest.stopId !== event.stopId || latest.revision !== event.revision
             || latest.byteLength !== event.byteLength) {
             throw new Error("取得中に停止情報が変わりました。");

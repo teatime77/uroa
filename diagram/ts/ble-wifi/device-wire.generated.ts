@@ -500,6 +500,10 @@ export const wireLimits = {
     "SnapshotString": {
         "utf8": 262144
     },
+    "SnapshotTransfer": {
+        "maxBytes": 262144,
+        "chunkBytes": 20
+    },
     "SnapshotBody": {
         "values": 2048,
         "strings": 2048
@@ -1363,7 +1367,7 @@ export function acceptTransferResult(view: DataView, expected: Pick<WireTransfer
     return result;
 }
 /** 宣言した形式・対応・結果を照合する。空Event・処理途中・待機対象以外は宣言に従う。 */
-export function acceptDebugResult(view: DataView, expected: Pick<WireDebugResult, "request" | "op"> & Partial<Pick<WireDebugResult, "revision">>): WireDebugResult | undefined {
+export function acceptDebugResult(view: DataView, expected: Pick<WireDebugResult, "request" | "op"> & Partial<Pick<WireDebugResult, "revision" | "value" | "extra">>): WireDebugResult | undefined {
     if (view.byteLength !== 20) {
         throw new Error("通信結果の長さが不正です。");
     }
@@ -1377,7 +1381,7 @@ export function acceptDebugResult(view: DataView, expected: Pick<WireDebugResult
     if (result.code !== 0) {
         throw new Error(`通信結果: ${wireMessages.DebugCode[result.code] ?? `code=${result.code}`}`);
     }
-    if (expected.revision !== undefined && result.revision !== expected.revision) {
+    if (expected.revision !== undefined && result.revision !== expected.revision || expected.value !== undefined && result.value !== expected.value || expected.extra !== undefined && result.extra !== expected.extra) {
         throw new Error("通信結果の確定値が一致しません。");
     }
     return result;

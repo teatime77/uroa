@@ -10,6 +10,8 @@ import "options.proto";
 // Python RPC Control/Result/Event・登録表はversion=3。登録BEGINも全長だけを持ち、通信CRCを使わない。
 // DebugEventのsizeはPausedでSnapshot長、非Pausedで命令数。pcは非PausedのPC、Pausedでは0。stop_idはError時に失敗PC。
 // Snapshotのpayloadはタグ別の生ビット。GC参照の本体・アドレスを送信する変更はしない。
+// Snapshotのチャンク選択はResultのvalue=位置、extra=長さを照合してからDataを読み、最終領域へ1回コピーする。
+// 分割反復とACK後のData読取りはwire-transfer.ts、停止ID・世代・公開前の全体確認はdebug-protocol.tsが担当する。
 // Registryは4バイトヘッダーとnative配置だけ。動的署名ハッシュを生成・送信・照合しない。
 // ts_codec/cpp_codecは必要な方向だけを列挙する。TSのwriteは既存領域、encodeは最終フレームを作る。
 // 版・番号・最大長は生成定義を直接参照する。bytecode命令・値タグとGCの意味はVM側の契約に従う。
@@ -237,7 +239,7 @@ message DebugExecute {
 
 message DebugResult {
     option (uroa.result_enum) = "DebugCode";
-    option (uroa.reply) = { correlate: ["request", "op"] confirm: "revision" };
+    option (uroa.reply) = { correlate: ["request", "op"] confirm: ["revision", "value", "extra"] };
     option (uroa.ts_codec) = "decode";
     option (uroa.cpp_codec) = "encode";
     option (uroa.extended_codec) = true;
@@ -500,6 +502,11 @@ message RemoteDelivery {
     uint32 requests = 3 [(uroa.max_length) = 8];
 }
 message SnapshotString { StringHeader header = 1; bytes utf8 = 2 [(uroa.max_length) = 262144]; }
+// 非パケットの上限定義。VMの生成・受信側の確保と1回のData長を同じ生成値へ結ぶ。
+message SnapshotTransfer {
+    uint32 max_bytes = 1 [(uroa.max_length) = 262144];
+    uint32 chunk_bytes = 2 [(uroa.max_length) = 20];
+}
 message SnapshotBody {
     SnapshotHeader header = 1;
     // globals+stackのValue、文字列数Word32、文字列レコードの順。UTF-8長は各StringHeaderに従う。

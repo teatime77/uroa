@@ -1,5 +1,5 @@
 /**
- * .protoから生成したuploadLayoutsを使う、コード・PC一覧・RPC登録の共通段階転送と結果待ち。
+ * .protoの接続表・照合を使う、コード・PC一覧・RPC登録の段階転送とSnapshotの分割受信・結果待ち。
  * BEGIN/DATA/COMMIT、位置・受付数の照合、失敗時の中断をここへまとめる。
  * 結果照合は生成したaccept関数、ヘッダーのID・世代・連番と検証後の開始は各所有者が扱う。
  * 受信無進捗・結果待ち・Read間隔は生成した接続表に従う。CRCと自動再送は持たない。
@@ -59,9 +59,13 @@ export async function uploadWire(bytes: Uint8Array, frameLength: number, layout:
     }
 }
 
-/** Readの最新値が対象要求の結果になるまで待つ。Writeは再送せず、期限・取消は一箇所で扱う。 */
+/**
+ * Readの最新値が対象要求の結果になるまで待つ。Writeは再送せず、期限・取消は一箇所で扱う。
+ * receiveがあれば位置・長さを生成したacceptで照合後、Dataを読んで最終領域へ1回コピーする。
+ * 呼出元はDataのコピー完了まで同じ論理要求の待ち列を保持し、別チャンクの選択を挟まない。
+ */
 export async function waitWireResult<T>(read: () => Promise<DataView>, accept: (view: DataView) => T | undefined,
-    check: () => void, layout: UploadLayout): Promise<T> {
+    check: () => void, layout: UploadLayout, receive?: { read: () => Promise<DataView>; target: Uint8Array }): Promise<T> {
     const deadline = performance.now() + layout.replyTimeoutMs;
     while (performance.now() < deadline) {
         check();
@@ -69,6 +73,14 @@ export async function waitWireResult<T>(read: () => Promise<DataView>, accept: (
         check();
         const result = accept(view);
         if (result !== undefined) {
+            if (receive) {
+                const data = await receive.read();
+                check();
+                if (data.byteLength !== receive.target.byteLength) {
+                    throw new Error("分割受信のData長が一致しません。");
+                }
+                receive.target.set(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
+            }
             return result;
         }
         await new Promise<void>(resolve => setTimeout(resolve, layout.pollIntervalMs));
@@ -76,7 +88,7 @@ export async function waitWireResult<T>(read: () => Promise<DataView>, accept: (
     throw new Error("通信結果がタイムアウトしました。");
 }
 
-/** 本体の借用ビューを順に渡す。Wi-Fi設定・RPC登録等でも既存の反復を共有する。 */
+/** 本体または受信先の借用ビューを順に渡す。アップロード・Snapshot取得とも同じ分割を使う。 */
 export async function forWireChunks(bytes: Uint8Array, length: number, check: () => void,
     send: (part: Uint8Array, offset: number) => Promise<void>): Promise<void> {
     if (!Number.isInteger(length) || length <= 0) {

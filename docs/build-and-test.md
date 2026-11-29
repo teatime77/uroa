@@ -1,5 +1,29 @@
 # ビルドと回帰テスト
 
+## 通信簡略化4-B：Snapshot共通受信と確定値照合（2026-11-29）
+
+[段階別計画](diagram/python/rpc-implementation-plan.md)の4-Bを継続した。[wire.proto](../diagram/rpc/wire.proto)の既存返信宣言から、チャンク位置・長さと再開時の停止IDの照合を生成した。[共通転送](../diagram/ts/ble-wifi/wire-transfer.ts)がACK確認後にDataを読み、最終受信領域へ直接コピーする。ブラウザの個別照合・分割ループ・中間コピーを削除し、全体・チャンク上限も両側の生成値へ接続した。停止世代・全件取得とSnapshotの内容解釈はデバッガーが所有する。仕様は生成元と担当ソースコメントを参照する。
+
+```powershell
+node diagram/rpc/generate.mjs --esp32
+node diagram/rpc/generate.mjs --check --esp32
+$previousNodeOptions=$env:NODE_OPTIONS
+$previousGoMaxProcs=$env:GOMAXPROCS
+try {
+    $env:NODE_OPTIONS=($previousNodeOptions + ' --max-old-space-size=1024').Trim()
+    $env:GOMAXPROCS='2'
+    npm.cmd run verify
+}
+finally {
+    $env:NODE_OPTIONS=$previousNodeOptions
+    $env:GOMAXPROCS=$previousGoMaxProcs
+}
+```
+
+13生成物の照合と、最終変更後の型・公開ビルド・成果物確認に成功した（Vite 22.05秒、92 WebGPU資産）。前回のホストのメモリー不足を踏まえ、今回もビルド時だけ上記の一時設定を使い、ビルド構成は変更していない。game import混在2件とBinaryenのNode分岐外部化の既存警告は継続する。TS 23配置・C++ 25固定配置の全長・位置は変更前と静的に一致し、通信の版も維持した。Emscripten 4.0.23の共通VM再ビルドも成功し、配布JS／Wasm／assets.jsonに差分はなかった。ESP32のコマンド・結果は[別リポジトリーの記録](../../esp32/docs/build-and-test.md)を参照する。
+
+コメント・空行を除く保守対象は6,931→6,924行（uroa -9、ESP32 +2）。定義は1,291→1,295行、生成器は1,174行で同じ、手書き総量は9,396→9,393行（3行減少）。補助ファイルは3,033行で同じ。全体削減目標は未達。CHUNK要求の生成接続・ESP32の操作別振分け等は残作業で、4-Bは進行中。テストの作成・実行、バイト列の実行比較、ブラウザ操作・実BLE／Wi-Fi・Upload・実機確認は行っていない。Future・配列・Python RPCのWi-Fi配送は未着手。
+
 ## 通信簡略化4-B：動的指紋の削除と開始セッションへの結付け（2026-11-29）
 
 [段階別計画](diagram/python/rpc-implementation-plan.md)の4-Bを継続し、Python公開定義・動的APIのハッシュ生成、転送、再照合とWorkerへ渡す指紋を削除した。公開定義・両コード・登録表は同じ生成結果から作り、ESP32は登録と同じ接続世代の次のVM開始へRPC表を1回だけ結び付ける。型付き署名と基本APIの固定ABIは維持する。生成した登録ヘッダーを100→4バイトへ短縮し、RPC通信をversion 3へ更新した。両側を一緒に更新し、Pythonを再ビルド・送信する。仕様は[remote.ts](../diagram/ts/python/remote.ts)・[rpc-protocol.ts](../diagram/ts/ble-wifi/rpc-protocol.ts)・[wire.proto](../diagram/rpc/wire.proto)のコメントを参照する。
