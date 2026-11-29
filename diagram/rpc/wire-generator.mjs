@@ -165,7 +165,8 @@ export function encode${name}(packet: Wire${name}, tail?: Uint8Array): Uint8Arra
     const replies = generateReplies(types, layouts, defaults, option, values);
     const commands = generateWireCommands(root, layouts, defaults, modes, values, uploads.bindings);
     return { ts: ts + records.ts + uploads.ts + replies.ts + commands.ts,
-        cppHeader: cppHeader + records.cppH + uploads.cppHeader + replies.cppHeader + commands.cppHeader, cpp: cpp + records.cpp + replies.cpp };
+        cppHeader: cppHeader + records.cppH + uploads.cppHeader + replies.cppHeader, cpp: cpp + records.cpp + replies.cpp,
+        serverHeader: commands.serverHeader, serverCpp: commands.serverCpp };
 }
 
 /** 宣言した対応キー・完了条件から照合を生成し、返信の定数を機能側へ重複記述しない。 */

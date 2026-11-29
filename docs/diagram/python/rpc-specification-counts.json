@@ -1,0 +1,630 @@
+{
+  "capturedOn": "2026-11-29",
+  "state": "working-tree-before-specification-document",
+  "counting": "Approximate nonblank source lines after removing C-style line and block comments; string literals retained; braces, declarations and preprocessor lines included. Mixed files counted in full, not communication-only. Regex/template interpolation and raw literals are not fully parsed. Missing historical files count as zero. Generated and support files are separate.",
+  "repositories": {
+    "uroa": {
+      "head": "502b9f3655b23d502d177c20b53a7fb918d6196a"
+    },
+    "esp32": {
+      "head": "afa985f720c3a2a5cb0f9b80d561ec8ea4a1aaa6"
+    }
+  },
+  "totals": {
+    "uroa/manual": {
+      "files": 15,
+      "codeLines": 3190
+    },
+    "esp32/manual": {
+      "files": 23,
+      "codeLines": 3720
+    },
+    "uroa/generator": {
+      "files": 7,
+      "codeLines": 1258
+    },
+    "uroa/schema": {
+      "files": 4,
+      "codeLines": 1326
+    },
+    "uroa/generated": {
+      "files": 5,
+      "codeLines": 3468
+    },
+    "esp32/generated": {
+      "files": 8,
+      "codeLines": 2148
+    },
+    "uroa/support": {
+      "files": 8,
+      "codeLines": 2790
+    },
+    "esp32/support": {
+      "files": 11,
+      "codeLines": 3065
+    }
+  },
+  "files": [
+    {
+      "repository": "uroa",
+      "path": "diagram/ts/ble-wifi/rpc-client.ts",
+      "category": "manual",
+      "exists": true,
+      "codeLines": 180
+    },
+    {
+      "repository": "uroa",
+      "path": "diagram/ts/ble-wifi/rpc-codec.ts",
+      "category": "manual",
+      "exists": false,
+      "codeLines": 0
+    },
+    {
+      "repository": "esp32",
+      "path": "app/diagram-control/include/control_session.h",
+      "category": "manual",
+      "exists": true,
+      "codeLines": 14
+    },
+    {
+      "repository": "uroa",
+      "path": "diagram/ts/ble-wifi/control-connection.ts",
+      "category": "manual",
+      "exists": true,
+      "codeLines": 439
+    },
+    {
+      "repository": "uroa",
+      "path": "diagram/ts/ble-wifi/device-telemetry.ts",
+      "category": "manual",
+      "exists": true,
+      "codeLines": 13
+    },
+    {
+      "repository": "uroa",
+      "path": "diagram/ts/ble-wifi/bytecode-transfer.ts",
+      "category": "manual",
+      "exists": true,
+      "codeLines": 101
+    },
+    {
+      "repository": "uroa",
+      "path": "diagram/ts/ble-wifi/debug-protocol.ts",
+      "category": "manual",
+      "exists": true,
+      "codeLines": 374
+    },
+    {
+      "repository": "uroa",
+      "path": "diagram/ts/ble-wifi/rpc-protocol.ts",
+      "category": "manual",
+      "exists": true,
+      "codeLines": 77
+    },
+    {
+      "repository": "uroa",
+      "path": "diagram/ts/ble-wifi/device-rpc.ts",
+      "category": "manual",
+      "exists": true,
+      "codeLines": 4
+    },
+    {
+      "repository": "esp32",
+      "path": "lib/protocol/include/uroa_protocol.h",
+      "category": "manual",
+      "exists": true,
+      "codeLines": 30
+    },
+    {
+      "repository": "esp32",
+      "path": "lib/protocol/src/uroa_protocol.cpp",
+      "category": "manual",
+      "exists": true,
+      "codeLines": 45
+    },
+    {
+      "repository": "uroa",
+      "path": "diagram/ts/ble-wifi/ble-control-transport.ts",
+      "category": "manual",
+      "exists": true,
+      "codeLines": 51
+    },
+    {
+      "repository": "uroa",
+      "path": "diagram/ts/ble-wifi/robot-wifi.ts",
+      "category": "manual",
+      "exists": true,
+      "codeLines": 377
+    },
+    {
+      "repository": "esp32",
+      "path": "lib/ble/include/uroa_ble.h",
+      "category": "manual",
+      "exists": true,
+      "codeLines": 103
+    },
+    {
+      "repository": "esp32",
+      "path": "lib/ble/src/uroa_ble.cpp",
+      "category": "manual",
+      "exists": true,
+      "codeLines": 332
+    },
+    {
+      "repository": "esp32",
+      "path": "lib/wifi/include/uroa_wifi.h",
+      "category": "manual",
+      "exists": true,
+      "codeLines": 150
+    },
+    {
+      "repository": "esp32",
+      "path": "lib/wifi/src/uroa_wifi.cpp",
+      "category": "manual",
+      "exists": true,
+      "codeLines": 820
+    },
+    {
+      "repository": "esp32",
+      "path": "app/diagram-control/include/control_transport.h",
+      "category": "manual",
+      "exists": true,
+      "codeLines": 24
+    },
+    {
+      "repository": "esp32",
+      "path": "app/diagram-control/src/control_transport.cpp",
+      "category": "manual",
+      "exists": true,
+      "codeLines": 88
+    },
+    {
+      "repository": "uroa",
+      "path": "diagram/ts/ble-wifi/device-connection.ts",
+      "category": "manual",
+      "exists": true,
+      "codeLines": 878
+    },
+    {
+      "repository": "uroa",
+      "path": "diagram/ts/python/remote-session.ts",
+      "category": "manual",
+      "exists": true,
+      "codeLines": 116
+    },
+    {
+      "repository": "uroa",
+      "path": "diagram/ts/hardware/servo.ts",
+      "category": "manual",
+      "exists": true,
+      "codeLines": 303
+    },
+    {
+      "repository": "uroa",
+      "path": "diagram/ts/hardware/imu.ts",
+      "category": "manual",
+      "exists": true,
+      "codeLines": 101
+    },
+    {
+      "repository": "uroa",
+      "path": "diagram/ts/hardware/ultrasonic.ts",
+      "category": "manual",
+      "exists": true,
+      "codeLines": 98
+    },
+    {
+      "repository": "esp32",
+      "path": "app/diagram-control/src/main.cpp",
+      "category": "manual",
+      "exists": true,
+      "codeLines": 721
+    },
+    {
+      "repository": "esp32",
+      "path": "app/diagram-control/include/bytecode_receiver.h",
+      "category": "manual",
+      "exists": true,
+      "codeLines": 53
+    },
+    {
+      "repository": "esp32",
+      "path": "app/diagram-control/src/bytecode_receiver.cpp",
+      "category": "manual",
+      "exists": true,
+      "codeLines": 416
+    },
+    {
+      "repository": "esp32",
+      "path": "app/diagram-control/include/bytecode_debugger.h",
+      "category": "manual",
+      "exists": true,
+      "codeLines": 62
+    },
+    {
+      "repository": "esp32",
+      "path": "app/diagram-control/src/bytecode_debugger.cpp",
+      "category": "manual",
+      "exists": true,
+      "codeLines": 284
+    },
+    {
+      "repository": "esp32",
+      "path": "app/diagram-control/include/bytecode_rpc.h",
+      "category": "manual",
+      "exists": true,
+      "codeLines": 64
+    },
+    {
+      "repository": "esp32",
+      "path": "app/diagram-control/src/bytecode_rpc.cpp",
+      "category": "manual",
+      "exists": true,
+      "codeLines": 286
+    },
+    {
+      "repository": "esp32",
+      "path": "app/diagram-control/include/network.h",
+      "category": "manual",
+      "exists": true,
+      "codeLines": 4
+    },
+    {
+      "repository": "esp32",
+      "path": "app/diagram-control/src/network.cpp",
+      "category": "manual",
+      "exists": true,
+      "codeLines": 21
+    },
+    {
+      "repository": "esp32",
+      "path": "app/diagram-control/include/camera.h",
+      "category": "manual",
+      "exists": true,
+      "codeLines": 6
+    },
+    {
+      "repository": "esp32",
+      "path": "app/diagram-control/src/camera.cpp",
+      "category": "manual",
+      "exists": true,
+      "codeLines": 60
+    },
+    {
+      "repository": "esp32",
+      "path": "app/diagram-control/include/config.h",
+      "category": "manual",
+      "exists": true,
+      "codeLines": 48
+    },
+    {
+      "repository": "uroa",
+      "path": "diagram/ts/ble-wifi/wire-transfer.ts",
+      "category": "manual",
+      "exists": true,
+      "codeLines": 78
+    },
+    {
+      "repository": "esp32",
+      "path": "app/diagram-control/include/wire_upload.h",
+      "category": "manual",
+      "exists": true,
+      "codeLines": 18
+    },
+    {
+      "repository": "esp32",
+      "path": "app/diagram-control/src/wire_upload.cpp",
+      "category": "manual",
+      "exists": true,
+      "codeLines": 71
+    },
+    {
+      "repository": "uroa",
+      "path": "diagram/rpc/codec-directions.mjs",
+      "category": "generator",
+      "exists": true,
+      "codeLines": 9
+    },
+    {
+      "repository": "uroa",
+      "path": "diagram/rpc/device.proto",
+      "category": "schema",
+      "exists": true,
+      "codeLines": 518
+    },
+    {
+      "repository": "uroa",
+      "path": "diagram/rpc/generate.mjs",
+      "category": "generator",
+      "exists": true,
+      "codeLines": 631
+    },
+    {
+      "repository": "uroa",
+      "path": "diagram/rpc/json-generator.mjs",
+      "category": "generator",
+      "exists": true,
+      "codeLines": 122
+    },
+    {
+      "repository": "uroa",
+      "path": "diagram/rpc/options.proto",
+      "category": "schema",
+      "exists": true,
+      "codeLines": 163
+    },
+    {
+      "repository": "uroa",
+      "path": "diagram/rpc/records-generator.mjs",
+      "category": "generator",
+      "exists": true,
+      "codeLines": 148
+    },
+    {
+      "repository": "uroa",
+      "path": "diagram/rpc/transport.proto",
+      "category": "schema",
+      "exists": true,
+      "codeLines": 186
+    },
+    {
+      "repository": "uroa",
+      "path": "diagram/rpc/upload-generator.mjs",
+      "category": "generator",
+      "exists": true,
+      "codeLines": 55
+    },
+    {
+      "repository": "uroa",
+      "path": "diagram/rpc/wire-commands-generator.mjs",
+      "category": "generator",
+      "exists": true,
+      "codeLines": 80
+    },
+    {
+      "repository": "uroa",
+      "path": "diagram/rpc/wire-generator.mjs",
+      "category": "generator",
+      "exists": true,
+      "codeLines": 213
+    },
+    {
+      "repository": "uroa",
+      "path": "diagram/rpc/wire.proto",
+      "category": "schema",
+      "exists": true,
+      "codeLines": 459
+    },
+    {
+      "repository": "uroa",
+      "path": "diagram/ts/ble-wifi/device-rpc.generated.ts",
+      "category": "generated",
+      "exists": true,
+      "codeLines": 1513
+    },
+    {
+      "repository": "uroa",
+      "path": "diagram/ts/ble-wifi/device-wire.generated.ts",
+      "category": "generated",
+      "exists": true,
+      "codeLines": 1399
+    },
+    {
+      "repository": "uroa",
+      "path": "diagram/ts/ble-wifi/device-json.generated.ts",
+      "category": "generated",
+      "exists": true,
+      "codeLines": 356
+    },
+    {
+      "repository": "uroa",
+      "path": "diagram/ts/ble-wifi/device-rpc-codec.generated.ts",
+      "category": "generated",
+      "exists": true,
+      "codeLines": 54
+    },
+    {
+      "repository": "uroa",
+      "path": "diagram/ts/ble-wifi/device-control.generated.ts",
+      "category": "generated",
+      "exists": true,
+      "codeLines": 146
+    },
+    {
+      "repository": "esp32",
+      "path": "lib/protocol/include/uroa_rpc.generated.h",
+      "category": "generated",
+      "exists": true,
+      "codeLines": 119
+    },
+    {
+      "repository": "esp32",
+      "path": "lib/protocol/src/uroa_rpc.generated.cpp",
+      "category": "generated",
+      "exists": true,
+      "codeLines": 65
+    },
+    {
+      "repository": "esp32",
+      "path": "lib/protocol/include/uroa_wire.generated.h",
+      "category": "generated",
+      "exists": true,
+      "codeLines": 664
+    },
+    {
+      "repository": "esp32",
+      "path": "lib/protocol/src/uroa_wire.generated.cpp",
+      "category": "generated",
+      "exists": true,
+      "codeLines": 625
+    },
+    {
+      "repository": "esp32",
+      "path": "lib/wifi/include/uroa_json.generated.h",
+      "category": "generated",
+      "exists": true,
+      "codeLines": 83
+    },
+    {
+      "repository": "esp32",
+      "path": "lib/wifi/src/uroa_json.generated.cpp",
+      "category": "generated",
+      "exists": true,
+      "codeLines": 284
+    },
+    {
+      "repository": "esp32",
+      "path": "app/diagram-control/include/control_rpc.generated.h",
+      "category": "generated",
+      "exists": true,
+      "codeLines": 52
+    },
+    {
+      "repository": "esp32",
+      "path": "app/diagram-control/src/control_rpc.generated.cpp",
+      "category": "generated",
+      "exists": true,
+      "codeLines": 256
+    },
+    {
+      "repository": "uroa",
+      "path": "diagram/ts/block.ts",
+      "category": "support",
+      "exists": true,
+      "codeLines": 813
+    },
+    {
+      "repository": "uroa",
+      "path": "diagram/ts/python/remote.ts",
+      "category": "support",
+      "exists": true,
+      "codeLines": 226
+    },
+    {
+      "repository": "uroa",
+      "path": "diagram/ts/camera/camera-feed.ts",
+      "category": "support",
+      "exists": true,
+      "codeLines": 35
+    },
+    {
+      "repository": "uroa",
+      "path": "diagram/ts/ble-wifi/robot-wifi-dialog.ts",
+      "category": "support",
+      "exists": true,
+      "codeLines": 104
+    },
+    {
+      "repository": "esp32",
+      "path": "app/diagram-control/include/bytecode_vm.h",
+      "category": "support",
+      "exists": true,
+      "codeLines": 225
+    },
+    {
+      "repository": "esp32",
+      "path": "app/diagram-control/src/bytecode_vm.cpp",
+      "category": "support",
+      "exists": true,
+      "codeLines": 1630
+    },
+    {
+      "repository": "uroa",
+      "path": "diagram/ts/python/browser-runtime.ts",
+      "category": "support",
+      "exists": true,
+      "codeLines": 358
+    },
+    {
+      "repository": "uroa",
+      "path": "diagram/ts/python/browser-vm-worker.ts",
+      "category": "support",
+      "exists": true,
+      "codeLines": 399
+    },
+    {
+      "repository": "uroa",
+      "path": "diagram/ts/python/browser-abi.ts",
+      "category": "support",
+      "exists": true,
+      "codeLines": 93
+    },
+    {
+      "repository": "uroa",
+      "path": "diagram/ts/python/python-block.ts",
+      "category": "support",
+      "exists": true,
+      "codeLines": 762
+    },
+    {
+      "repository": "esp32",
+      "path": "app/diagram-control/browser/host.cpp",
+      "category": "support",
+      "exists": true,
+      "codeLines": 336
+    },
+    {
+      "repository": "esp32",
+      "path": "app/diagram-control/include/bytecode_heap.h",
+      "category": "support",
+      "exists": true,
+      "codeLines": 26
+    },
+    {
+      "repository": "esp32",
+      "path": "app/diagram-control/src/bytecode_heap.cpp",
+      "category": "support",
+      "exists": true,
+      "codeLines": 66
+    },
+    {
+      "repository": "esp32",
+      "path": "app/diagram-control/include/bytecode_format.h",
+      "category": "support",
+      "exists": true,
+      "codeLines": 79
+    },
+    {
+      "repository": "esp32",
+      "path": "app/diagram-control/src/bytecode_format.cpp",
+      "category": "support",
+      "exists": true,
+      "codeLines": 130
+    },
+    {
+      "repository": "esp32",
+      "path": "app/diagram-control/include/device_native.h",
+      "category": "support",
+      "exists": true,
+      "codeLines": 68
+    },
+    {
+      "repository": "esp32",
+      "path": "app/diagram-control/src/device_native.cpp",
+      "category": "support",
+      "exists": true,
+      "codeLines": 317
+    },
+    {
+      "repository": "esp32",
+      "path": "app/diagram-control/include/numpy_native.h",
+      "category": "support",
+      "exists": true,
+      "codeLines": 14
+    },
+    {
+      "repository": "esp32",
+      "path": "app/diagram-control/src/numpy_native.cpp",
+      "category": "support",
+      "exists": true,
+      "codeLines": 174
+    }
+  ],
+  "scopeNotes": [
+    "manual reproduces the implementation plan comparison scope: 36 historical manual files (rpc-codec.ts deleted) plus wire-transfer.ts and wire_upload.h/.cpp, 38 existing files.",
+    "schema and generator include all four .proto and seven .mjs files under diagram/rpc.",
+    "generated includes the 13 current outputs of diagram/rpc/generate.mjs --esp32; local VM device_api.generated outputs are excluded.",
+    "support expands the historical six support files with browser VM/session integration and VM heap/format/native support; it is not directly comparable with the historical six-file support subtotal.",
+    "General lexer/parser/semantic/bytecode generators, numeric kernels, device drivers, external libraries, build outputs, examples and documentation are excluded. These counts do not measure RPC-only statements."
+  ]
+}

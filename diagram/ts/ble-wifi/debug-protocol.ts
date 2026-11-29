@@ -5,7 +5,8 @@
  * ESP32のbytecode_debugger.cppがloop()で要求を処理し、bytecode_vm.cppが停止値を作る。
  * 要求・結果・Event・Snapshotの固定領域はwire.protoの生成codecを使う。
  * 段階転送・結果待ち・ACK後のData読取りと最終領域へのコピーはwire-transfer.tsを使う。
- * 要求・Resultと操作別の確定値の照合は生成したacceptDebugResultを使う。
+ * service/rpcから要求組立て・応答の対応キーとC++の形式検査・振分けを生成する。
+ * 要求番号・待ち列・世代は所有者、PC適用・停止ID・VM操作は型付きの機能ハンドラーが担当する。
  * PC・停止ID・所有コードの照合は本ファイルに残す。
  */
 import { forWireChunks, uploadWire, waitWireResult } from "./wire-transfer";
@@ -448,19 +449,20 @@ export class PythonDebugTransport {
      * CHUNKのvalue=選択offset、extra=Dataの長さ1〜20。Data設定後にACKを公開し、
      * selectionは確定するvalueと任意のData受信先。位置・長さは生成した照合を使う。
      * 共通待機がACK確認後にDataを読み、受信先へ直接コピーするまで論理要求を直列化する。
+     * makeは要求時に確定したコード世代・停止IDを保持し、待ち列の後で別の実行へ付け替えない。
      * code: 0成功、1形式、2順序、3範囲、4メモリ、5予約、6不正PC等、7実行中／混雑、8世代／停止失効、9期限。
      */
-    private request(op: number, revision: number, body: Uint8Array = new Uint8Array(), signal?: AbortSignal,
+    private request(make: (id: number) => wire.DebugRequest, signal?: AbortSignal,
         selection?: { value: number; data?: Uint8Array }): Promise<wire.WireDebugResult> {
         const task = this.tail.catch(() => {}).then(async () => {
             this.check(signal);
             const id = this.nextRequestId();
-            const packet = wire.encodeDebugHeader({ version: debugProtocol.version, op, request: id, revision }, body);
+            const packet = make(id);
             await this.run(() => {
                 this.check(signal);
-                return this.channel.writeControl(packet);
+                return this.channel.writeControl(packet.bytes);
             });
-            const expected = { request: id, op, ...(op === wire.wireValues.DebugOperation.Query ? {} : { revision }),
+            const expected = { ...packet.expected,
                 ...(selection ? { value: selection.value } : {}), ...(selection?.data ? { extra: selection.data.byteLength } : {}) };
             return waitWireResult(
                 () => this.run(() => this.channel.readResult()), reply => wire.acceptDebugResult(reply, expected),
@@ -486,9 +488,13 @@ export class PythonDebugTransport {
         const bytes = new Uint8Array(sorted.length * 2);
         const values = new DataView(bytes.buffer);
         sorted.forEach((pc, index) => wire.writePc(values, index * 2, { value: pc }));
+        const revision = this.revision;
         const layout = points ? wire.uploadLayouts.Points : wire.uploadLayouts.Breakpoints;
+        const make = points ? wire.makeDebugPoints : wire.makeDebugBreakpoints;
         await uploadWire(bytes, layout.headerLength + wire.wireLimits.DebugFrame.payload, layout, async (op, position, body) => {
-            const ack = await this.request(op, this.revision, body, op === layout.abort ? undefined : signal);
+            const request = op === layout.abort ? (id: number) => wire.makeDebugClear(id, revision)
+                : (id: number) => make(op, id, revision, body);
+            const ack = await this.request(request, op === layout.abort ? undefined : signal);
             return ack.value;
         }, () => this.check(signal));
     }
@@ -496,7 +502,7 @@ export class PythonDebugTransport {
     /** 元イメージと照合し、ブレークポイントと任意のステップ表を確定してから自動受信を開始する。 */
     async sendBreakpoints(receipt: BytecodeReceipt, pcs: readonly number[], signal?: AbortSignal,
         stepPcs?: readonly number[]): Promise<void> {
-        const status = await this.request(wire.wireValues.DebugOperation.Query, 0, undefined, signal);
+        const status = await this.request(wire.makeDebugQuery, signal);
         if (status.revision !== receipt.revision || status.extra !== receipt.byteLength) {
             throw new Error("保持中のバイトコードとデバッグ対象が一致しません。");
         }
@@ -549,9 +555,9 @@ export class PythonDebugTransport {
         }
         this.executing = true;
         this.invalidateSnapshot();
-        const body = wire.encodeWord32({ value: snapshot.stopId });
         try {
-            await this.request(debugActions[action], this.revision, body, signal, { value: snapshot.stopId });
+            await this.request(id => wire.makeDebugExecute(debugActions[action], id, snapshot.revision, snapshot.stopId),
+                signal, { value: snapshot.stopId });
         }
         catch (error) {
             // ACKだけが失われた場合も、現在のEventから実際の停止・実行状態を復旧する。
@@ -665,8 +671,8 @@ export class PythonDebugTransport {
         };
         const bytes = new Uint8Array(event.byteLength);
         await forWireChunks(bytes, wire.wireLimits.SnapshotTransfer.chunkBytes, check, async (target, offset) => {
-            const body = wire.encodeDebugChunkBody({ stopId: event.stopId, offset });
-            await this.request(wire.wireValues.DebugOperation.Chunk, event.revision, body, undefined, { value: offset, data: target });
+            await this.request(id => wire.makeDebugChunk(id, event.revision, event.stopId, offset),
+                undefined, { value: offset, data: target });
         });
         // 最終チャンク後にもデバイスの停止ID・版を照合し、Stop/再開始との競合を検出する。
         check();

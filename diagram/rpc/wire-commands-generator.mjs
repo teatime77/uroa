@@ -7,12 +7,14 @@ export function generateWireCommands(root, layouts, defaults, modes, values, upl
     const aggregate = (item, name) => item.parsedOptions?.find(entry => entry[`(uroa.${name})`])?.[`(uroa.${name})`];
     const list = value => value === undefined ? [] : Array.isArray(value) ? value : [value];
     const ts = [];
-    const cpp = ["namespace uroa {", "    namespace wire {"];
+    const cpp = [];
+    const cppHeader = ["#include <uroa_wire.generated.h>"];
     for (const service of root.lookup("uroa.wire").nestedArray.filter(item => aggregate(item, "wire_service"))) {
         const definition = aggregate(service, "wire_service");
         const header = layouts[definition.header];
         const operations = values[definition.operations];
-        if (!header || !operations || !modes[definition.header].cpp.has("decode") || defaults[definition.header].version === undefined) {
+        if (!/^[A-Z][A-Za-z0-9_]*$/.test(definition.owner ?? "") || !/^[a-z][a-z0-9_]*\.h$/.test(definition.owner_include ?? "")
+            || !header || !operations || !modes[definition.header].cpp.has("decode") || defaults[definition.header].version === undefined) {
             throw new Error(`wire serviceのヘッダーが不正: ${service.name}`);
         }
         const seen = new Set();
@@ -27,10 +29,12 @@ export function generateWireCommands(root, layouts, defaults, modes, values, upl
             const reply = service.parent.lookupType(method.responseType);
             const binding = aggregate(reply, "reply");
             const code = reply.options?.["(uroa.result_enum)"];
-            if (!spec || !packet || !binding || !code || names.length === 0 || response && response !== reply.name
+            if (!spec || !packet || packet.byteLength < header.byteLength || !binding || !code || names.length === 0 || response && response !== reply.name
                 || names.some(name => operations[name] === undefined || seen.has(name))
                 || !modes[upload ? definition.header : input.name]?.ts.has("encode")
-                || !upload && !modes[input.name]?.cpp.has("decode")
+                || !upload && (!modes[input.name]?.cpp.has("decode") || packet.fields.slice(0, header.fields.length).some((field, index) =>
+                    field.name !== header.fields[index].name || field.offset !== header.fields[index].offset || field.length !== header.fields[index].length))
+                || spec.program && header.offset.revision === undefined
                 || upload && (input.fields.header?.type !== definition.header || input.fields.payload?.type !== "bytes")) {
                 throw new Error(`wire rpcの型・操作が不正: ${method.fullName}`);
             }
@@ -61,16 +65,21 @@ export function generateWireCommands(root, layouts, defaults, modes, values, upl
         }
         ts.push(`/** 共通交換へ渡す要求。番号・世代は呼出元が採番し、確認済み応答は既存のaccept関数を使う。 */`,
             `export interface ${service.name}Request {`, "    bytes: Uint8Array;", `    expected: Parameters<typeof accept${response}>[1];`, "}");
-        cpp.push("        /**", "         * @brief service/rpcの形式検査と型付き振分け。所有者の状態・キューは保持しない。", "         */",
-            `        struct ${service.name}Server {`, "            /**", "             * @brief loop()で所有者の受付を確認し、要求を機能本体へ渡す。",
-            "             * @tparam Handler begin/currentProgram・replyと機能ハンドラーを持つ所有者。",
+        const docs = ["            /**", "             * @brief loop()で所有者の受付を確認し、要求を機能本体へ渡す。",
             `             * @param data ${header.byteLength}バイト以上の検査済みコピー。`, "             * @param length コピーの有効長。",
-            "             * @param owner その要求を処理する所有者。", "             */", "            template <class Handler>",
-            "            static void dispatch(const uint8_t *data, size_t length, Handler &owner) {",
-            `                const auto header = read${definition.header}(data);`, "                if (!owner.begin(header)) {", "                    return;", "                }",
-            `                if (header.version != ${definition.header}Layout::versionDefault) {`, `                    owner.reply(${root.lookupType(`uroa.wire.${response}`).options["(uroa.result_enum)"]}::Format);`, "                    return;", "                }",
-            "                switch (header.op) {", ...cases.map(line => `    ${line}`), "                    default:", `                        owner.reply(${root.lookupType(`uroa.wire.${response}`).options["(uroa.result_enum)"]}::Format);`,
-            "                        return;", "                }", "            }", "        };");
+            "             * @param owner その要求を処理する所有者。", "             */"];
+        cppHeader.push(`class ${definition.owner};`, "namespace uroa {", "    namespace wire {", "        /**",
+            "         * @brief service/rpcの形式検査と型付き振分け。所有者の状態・キューは保持しない。", "         */",
+            `        struct ${service.name}Server {`, ...docs, `            static void dispatch(const uint8_t *data, size_t length, ${definition.owner} &owner);`,
+            "        };", "    }", "}");
+        const resultCode = root.lookupType(`uroa.wire.${response}`).options["(uroa.result_enum)"];
+        cpp.push(`#include "${definition.owner_include}"`, "namespace uroa {", "    namespace wire {",
+            "        /**", `         * @copydoc ${service.name}Server::dispatch`, "         */",
+            `        void ${service.name}Server::dispatch(const uint8_t *data, size_t length, ${definition.owner} &owner) {`,
+            `            const auto header = read${definition.header}(data);`, "            if (!owner.begin(header)) {", "                return;", "            }",
+            `            if (header.version != ${definition.header}Layout::versionDefault) {`, `                owner.reply(${resultCode}::Format);`, "                return;", "            }",
+            "            switch (header.op) {", ...cases.map(line => `    ${line}`), "                default:", `                    owner.reply(${resultCode}::Format);`,
+            "                    return;", "            }", "        }", "    }", "}");
     }
-    return { ts: "\n" + ts.join("\n") + "\n", cppHeader: cpp.concat("    }", "}", "").join("\n") };
+    return { ts: "\n" + ts.join("\n") + "\n", serverHeader: cppHeader.concat("").join("\n"), serverCpp: cpp.concat("").join("\n") };
 }

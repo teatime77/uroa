@@ -10,7 +10,8 @@
  * wire.protoの固定領域・種別付きレコードはwire-generator/records-generator、
  * transport.protoのJSON・HTTP経路・転送窓口はjson-generatorから生成する。
  * 段階転送はupload-generatorの接続表から共通手順を使う。追加CRC・自動再送は持たない。
- * wire-generatorはreply宣言から結果照合・返信の定数を生成し、機能本体へ型付き値を渡す。
+ * wire-generatorはreply宣言から結果照合・返信を、wire-commands-generatorはservice/rpcから要求・振分けを生成する。
+ * 専用wire窓口のサーバーは教材側control_rpc.generated.h/.cppへ出力し、Protocolから教材クラスへ依存させない。
  * 認証・セッション世代・VMの状態遷移は既存の通信所有者に残す。
  * 固定値・enum・下限は通常の形式検査へ生成する。C++復号は値を保持し、検査は別関数とする。
  * 既定はWebだけを生成する。--esp32で隣接ESP32のヘッダー・実装も更新・照合する。
@@ -579,7 +580,7 @@ async function invokeControl(transport: ControlConnection, packet: Omit<CommandP
 const serverServices = [...new Set(serverCases.filter(entry => !entry.server.status_only).map(entry => entry.service))];
 const memberName = name => name[0].toLowerCase() + name.slice(1);
 const argsText = args => args.map(arg => `${arg.type}${arg.type.endsWith("&") ? "" : " "}${arg.name}`).join(", ");
-const serverHeader = ["/**", " * @file control_rpc.generated.h", " * @brief device.protoから生成した通常指令のサービスと応答。手動編集しない。", " */",
+const serverHeader = ["/**", " * @file control_rpc.generated.h", " * @brief device.proto/wire.protoから生成したサービスと応答。手動編集しない。", " */",
     "#pragma once", '#include "uroa_rpc.generated.h"', '#include "control_session.h"', "", "namespace uroa {", "    namespace rpc {",
     "        /**", "         * @brief loop()が取得する指令状態。角度は既存cdeg、速度は%で渡す。", "         */",
     "        struct ControlStatusState {",
@@ -639,7 +640,7 @@ function serverCaseText(entry) {
         "                    return;", "                }");
     return lines;
 }
-const serverSource = ["/**", " * @file control_rpc.generated.cpp", " * @brief device.protoの受理条件・機能振分け・応答作成。手動編集しない。", " */",
+const serverSource = ["/**", " * @file control_rpc.generated.cpp", " * @brief device.proto/wire.protoの受理条件・機能振分け・応答作成。手動編集しない。", " */",
     '#include "control_rpc.generated.h"', "#include <math.h>", "", "namespace uroa {", "    namespace rpc {",
     "        /**", "         * @brief 状態をwire値へ変換し、生成したStatusを現在の窓口へ通知する。", "         * @param service 状態取得と通知窓口。", "         * @param code 結果。", "         * @param sequence 応答対象。", "         * @param channel CHまたは全体。", "         */",
     "        void publishControlStatus(const ControlReplyService &service, uint8_t code, uint16_t sequence, uint8_t channel) {",
@@ -673,8 +674,8 @@ if (flags.has("--esp32")) {
     outputs.push([resolve(directory, "../../../esp32/lib/protocol/src/uroa_wire.generated.cpp"), wire.cpp]);
     outputs.push([resolve(directory, "../../../esp32/lib/wifi/include/uroa_json.generated.h"), json.cppHeader]);
     outputs.push([resolve(directory, "../../../esp32/lib/wifi/src/uroa_json.generated.cpp"), json.cpp]);
-    outputs.push([resolve(directory, "../../../esp32/app/diagram-control/include/control_rpc.generated.h"), serverHeader]);
-    outputs.push([resolve(directory, "../../../esp32/app/diagram-control/src/control_rpc.generated.cpp"), serverSource]);
+    outputs.push([resolve(directory, "../../../esp32/app/diagram-control/include/control_rpc.generated.h"), serverHeader + wire.serverHeader]);
+    outputs.push([resolve(directory, "../../../esp32/app/diagram-control/src/control_rpc.generated.cpp"), serverSource + wire.serverCpp]);
 }
 for (const [path, content] of outputs) {
     if (flags.has("--check")) {

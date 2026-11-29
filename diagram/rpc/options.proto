@@ -110,6 +110,8 @@ message ReplyBinding {
 message WireService {
     string header = 1;
     string operations = 2;
+    string owner = 3; // 教材側の機能所有者クラス。ライブラリーからは依存しない。
+    string owner_include = 4;
 }
 message WireCall {
     repeated string operations = 1;

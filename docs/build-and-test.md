@@ -1,5 +1,53 @@
 # ビルドと回帰テスト
 
+## RPC共通基盤：Web公開ビルドの再確認完了（2026-11-29）
+
+前回メモリー不足で止まった、現在の作業ツリーのWeb公開ビルドを再実行した。開始前の空き仮想メモリーは約5.9GiBまで回復していた。ソース・ビルド構成は変更せず、前回と同じ一時設定で次を実行した。
+
+```powershell
+$previousNodeOptions=$env:NODE_OPTIONS
+$previousGoMaxProcs=$env:GOMAXPROCS
+try {
+    $env:NODE_OPTIONS=($previousNodeOptions + ' --max-old-space-size=1024').Trim()
+    $env:GOMAXPROCS='2'
+    npm.cmd run verify
+}
+finally {
+    $env:NODE_OPTIONS=$previousNodeOptions
+    $env:GOMAXPROCS=$previousGoMaxProcs
+}
+node diagram/rpc/generate.mjs --check --esp32
+```
+
+型・公開ビルド・成果物の静的確認まで成功した（Vite 23.47秒）。`check:dist`でルート・5アプリの入口、ローカルJS／CSS参照、92 WebGPU資産を確認し、13生成物の照合も成功した。game import混在2件とBinaryenのNode分岐外部化の既存警告は継続する。前回記録の公開ビルド未完了は今回解消した。確認ログは作業用の`tmp/rpc-web-completion-verify.log`。
+
+今回はWebの再確認と文書更新だけを行い、ESP32・Wasmは再ビルドしていない。テストの作成・実行、ブラウザ操作・実BLE／Wi-Fi・Upload・実機確認は未実施。デバッグ代表経路の静的確認・両側のビルド記録が揃ったことと、RPC全体の移行・総量削減の完了は区別する。
+
+## RPC共通基盤：要求生成・デバッグ振分けの代表経路（2026-11-29）
+
+[段階別計画](diagram/python/rpc-implementation-plan.md)の4-Bの進め方を、最小基盤の接続・代表経路の確認を先行し、その後に分野ごとにまとめて移行する順序へ改訂した。[wire.proto](../diagram/rpc/wire.proto)の内部Debugサービスから、要求組立て・応答の対応キーとC++の形式検査・型付きハンドラー呼出しを生成し、Query・Snapshot選択・再開・PC転送を接続した。ライブラリーから教材への依存と仮想関数を増やさず、サーバーは教材側の生成.h/.cppへ分離した。仕様は生成元と[生成器](../diagram/rpc/wire-commands-generator.mjs)・担当ソースコメントを参照する。
+
+```powershell
+node diagram/rpc/generate.mjs --esp32
+node diagram/rpc/generate.mjs --check --esp32
+$previousNodeOptions=$env:NODE_OPTIONS
+try {
+    $env:NODE_OPTIONS=($previousNodeOptions + ' --max-old-space-size=1024').Trim()
+    npm.cmd run build:all
+}
+finally {
+    $env:NODE_OPTIONS=$previousNodeOptions
+}
+```
+
+13生成物の照合と、最終変更後の型ビルドは成功した。型ビルドの最初の通常実行ではNodeのメモリー不足が発生したが、上記の一時設定で成功した。既存TSの継続22配置とC++の25固定配置は変更前と静的に一致した。不要なTSの本体用codecを削除し、追加した全要求2配置も既存C++の位置・長さと一致した。通信の版・バイト配置は変更していない。ESP32のビルドは[別リポジトリーの記録](../../esp32/docs/build-and-test.md)を参照する。
+
+**初回時点ではWeb公開ビルドは未完了（上記の再確認で解消）。** `npm.cmd run verify`は型確認後、Viteの変換中に`Zone Allocation failed - process out of memory`で終了した。ホストで空き仮想メモリー約0.7GBを確認した。単独Vite実行にしてGCの並列度・Go側のメモリーを抑え、Nodeの384MiB／512MiB設定でも再試行したが、ヒープ上限または異常終了で完了しなかった。プロジェクトのビルド設定は変更しておらず、最新公開成果物のcheck:distも未実施。この時点では公開ビルド確認を完了と扱わず、上記の再確認で成功を記録した。
+
+共通VMの実装・Wasmへ含む生成C++の実行コードに変更はなく、後者の差分は空行削除のみ。Wasmの再ビルドは行っていない。テストの作成・実行、ブラウザ・実BLE／Wi-Fi・Upload・実機確認も未実施。
+
+今回着手時から、保守対象は6,924→6,910行、定義・生成器を含む手書き総量は9,393→9,494行。共通生成器等の追加を含め101行増えており、総量削減目標は未達。基盤の確認後に残る接続を一括で移行し、旧実装を削除して再評価する。内訳と残作業は段階別計画を参照する。
+
 ## 通信簡略化4-B：Snapshot共通受信と確定値照合（2026-11-29）
 
 [段階別計画](diagram/python/rpc-implementation-plan.md)の4-Bを継続した。[wire.proto](../diagram/rpc/wire.proto)の既存返信宣言から、チャンク位置・長さと再開時の停止IDの照合を生成した。[共通転送](../diagram/ts/ble-wifi/wire-transfer.ts)がACK確認後にDataを読み、最終受信領域へ直接コピーする。ブラウザの個別照合・分割ループ・中間コピーを削除し、全体・チャンク上限も両側の生成値へ接続した。停止世代・全件取得とSnapshotの内容解釈はデバッガーが所有する。仕様は生成元と担当ソースコメントを参照する。
