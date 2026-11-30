@@ -25,7 +25,7 @@ import { openPythonSource } from "./source-dialog";
 import { BrowserPythonRuntime } from "./browser-runtime";
 import { analyzeRemoteSources, createRemoteProgramBuild } from "./remote";
 import type { RemoteProgramAnalysis } from "./remote";
-import { RemoteBleSession } from "./remote-session";
+import { RemoteSession } from "./remote-session";
 import { ClassDefinition } from "./syntax";
 
 /**
@@ -43,7 +43,7 @@ export class PythonBlock extends ActionBlock {
     /** 同じCheckで得た2ソースの解析。次のCheckで必ず置き換える。 */
     private checkedRemote?: { analysis: RemoteProgramAnalysis; browser: PythonBlock };
     /** ESP32側が所有するブラウザVMとBLE仲介。 */
-    private remoteSession?: RemoteBleSession;
+    private remoteSession?: RemoteSession;
     /** RPCを準備・公開している間のブラウザ側ブロック。 */
     private remotePeer?: PythonBlock;
     /** ブラウザ側からStopを委譲するESP32側所有者。 */
@@ -785,7 +785,7 @@ export class PythonBlock extends ActionBlock {
                 this.updateControls();
                 const build = await createRemoteProgramBuild(this.checkedRemote.analysis, controller.signal);
                 controller.signal.throwIfAborted();
-                const session = this.remoteSession = new RemoteBleSession(error => {
+                const session = this.remoteSession = new RemoteSession(error => {
                     void this.stop().catch(() => undefined).finally(() => {
                         if (!this.removed) {
                             this.showStatus(`RPCエラー: ${error.message}`);

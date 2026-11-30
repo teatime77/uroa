@@ -1523,14 +1523,6 @@ export function makeDebugClear(request: number, revision: number): DebugRequest 
 export function makeDebugExecute(op: number, request: number, revision: number, stopId: number): DebugRequest {
     return { bytes: encodeDebugExecute({ version: 2, op: op, request: request, revision: revision, stopId: stopId }), expected: { op, request, revision } };
 }
-/** 宣言した操作・固定領域と応答の対応を組み立てる。転送bodyは共通手順から借用する。 */
-export function makeDebugBreakpoints(op: number, request: number, revision: number, body: Uint8Array): DebugRequest {
-    return { bytes: encodeDebugHeader({ version: 2, op: op, request: request, revision: revision }, body), expected: { op, request, revision } };
-}
-/** 宣言した操作・固定領域と応答の対応を組み立てる。転送bodyは共通手順から借用する。 */
-export function makeDebugPoints(op: number, request: number, revision: number, body: Uint8Array): DebugRequest {
-    return { bytes: encodeDebugHeader({ version: 2, op: op, request: request, revision: revision }, body), expected: { op, request, revision } };
-}
 /** 共通交換へ渡す要求。番号・世代は呼出元が採番し、確認済み応答は既存のaccept関数を使う。 */
 export interface DebugRequest {
     bytes: Uint8Array;

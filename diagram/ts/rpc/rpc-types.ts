@@ -2,7 +2,7 @@
  * 両端で同じRpc・ByteSender・ByteReceiver・RpcDeadlineが使う公開型の宣言。
  * protocolの共通Code・byte列・メソッド参照を再公開し、同じ型を別に定義しない。
  * transportは接続識別、rpc.tsは要求管理、送受信器とRpcDeadlineは本体と期限を担当する。
- * パケット配置・番号・上限は実装時にdiagram/rpcから生成する。現在は宣言だけで実装はない。
+ * パケット配置・番号・上限はprotocolの生成物を使う。要求の進行と所有権はrpc.tsが管理する。
  */
 import type { ControlSession } from "../transport/control-transport";
 import type { RpcByteView, RpcCode, RpcMethod, RpcOwnedBytes } from "../protocol/protocol-types";
@@ -11,30 +11,7 @@ export { RpcCode } from "../protocol/protocol-types";
 export type { RpcByteView, RpcMethod, RpcOwnedBytes } from "../protocol/protocol-types";
 
 /** 生成元で一度だけ管理する完成形の共通値。データ型・経路別の期限は設けない。 */
-export declare const rpcLimits: {
-    /** 結果待ち。単位はms。 */
-    readonly resultTimeoutMs: 10000;
-    /** 転送無進捗。単位はms。 */
-    readonly transferIdleTimeoutMs: 5000;
-    /** ブラウザ共通APIの同時呼出し上限。 */
-    readonly pendingCalls: 32;
-    /** ESP32発の未完了要求上限。Futureと要求待ち列の容量を超えて受け付けない。 */
-    readonly remoteRequests: 8;
-    /** Pythonから生成する公開bindingの上限。 */
-    readonly remoteBindings: 32;
-    /** selfを含めない明示引数の上限。 */
-    readonly arguments: 32;
-    /** 1文字列のUTF-8バイト数上限。 */
-    readonly stringBytes: 1024;
-    /** Browserメソッドの引数本体または結果本体のバイト数上限。 */
-    readonly remoteBodyBytes: 8192;
-    /** バイトコードのコードイメージ部分のバイト数上限。PC等は含めない。 */
-    readonly codeImageBytes: 131072;
-    /** Snapshot全体のバイト数上限。 */
-    readonly snapshotBytes: 262144;
-    /** ESP32発要求の共通Read間隔。単位はms。 */
-    readonly pollMs: 100;
-};
+export { rpcLimits } from "../protocol/protocol-constants.generated";
 
 /** 接続・実行・要求の識別の値コピー。非同期の結果返送まで保持できる。 */
 export interface RpcContext {
@@ -48,6 +25,15 @@ export interface RpcContext {
     readonly id: number;
     /** 生成経路表のローカルchannel。 */
     readonly channel: number;
+    /** 既存ヘッダーの操作番号。追加の通信フィールドではない。 */
+    readonly operation?: number;
+    /** 共通uint8列転送の種類と識別。固定の単発フレームでは省略する。 */
+    readonly transfer?: number;
+    readonly transferKey?: number;
+    /** 既存Debugヘッダーのプログラム世代。 */
+    readonly revision?: number;
+    /** 動的Remoteの呼出し先と生成した引数個数。固定フレームでは省略する。 */
+    readonly method?: RpcMethod;
 }
 
 /** requestの即時受付結果。処理完了やPromise／VM Futureではない。 */
@@ -93,7 +79,7 @@ export interface RpcSubscription {
 /** 制御処理から同期的に呼ぶ通知先。引数の領域は呼出し中だけ借用する。 */
 export interface RpcListener {
     /**
-     * 現接続の検証済み通知を受ける。
+     * 現接続・窓口を確認した通知を受ける。本体の全件復号は生成したサービス入口で一度だけ行う。
      * @param context 生成した通知識別。必要なら値をコピーして保持できる。
      * @param bytes 通知本体。持ち越す場合はこの境界で必要な分だけコピーする。
      */
@@ -102,6 +88,12 @@ export interface RpcListener {
 
 /** 生成した形式検査・型付き機能呼出しをRpcへ接続する。Promiseを待たず受付だけ返す。 */
 export interface RpcBindings {
+    /** 相手が確認した本体のバイト数を表示へ渡す。追加の通信や期限を作らない。 */
+    progress?(id: number, received: number, total: number): void;
+    /** 本体領域を準備する前の機能側の受付。VM停止などの意味上の操作だけを行う。 */
+    preparing?(rpc: Rpc, context: RpcContext, total: number): RpcTransferOutcome;
+    /** 完全受信した本体を受け取る。引数の所有はこの呼出しで機能側へ移る。 */
+    committed?(rpc: Rpc, context: RpcContext, body: RpcOwnedBytes): RpcTransferOutcome;
     /**
      * 受信を復号して機能側へ渡す。非同期の機能結果は後からrpc.replyで返す。
      * @param rpc 受付ACKと結果・通知の返送先。
@@ -117,4 +109,13 @@ export interface RpcBindings {
      * @returns 許可された優先STOPならtrue。
      */
     urgentStop(channel: number, bytes: RpcByteView): boolean;
+}
+
+/** 完成した本体の適用結果。wire配置や転送途中の状態は持たない。 */
+export interface RpcTransferOutcome {
+    code: RpcCode;
+    deviceCode: number;
+    revision: number;
+    state: number;
+    response?: RpcOwnedBytes;
 }

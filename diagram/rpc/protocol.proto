@@ -1,0 +1,384 @@
+syntax = "proto3";
+package uroa.protocol;
+import "google/protobuf/descriptor.proto";
+import "options.proto";
+import "device.proto";
+import "wire.proto";
+import "transport.proto";
+
+// 完成形Protocolの生成元。Protobuf wire形式は使わず、既存の宣言順・little endianを維持する。
+// channelはローカルの配送識別で、既存フレームへ送らない。frameは固定ヘッダーと借用本体の接続。
+// oneofはTSの識別付き値とC++のPOD unionへ生成する。待ち列・期限・機器・VMは持たない。
+message ChannelSpec {
+    string uuid = 1; // wire.GattUuidの名前。新規窓口だけ完全なUUIDを指定できる。
+    string route = 2; // network.Httpのメソッド名。既存のpath/verb/op/上限を参照する。
+    uint32 maximum = 3;
+    bool readable = 4;
+    bool writable = 5;
+    bool notifiable = 6;
+    bool provision = 7;
+    string path = 8;
+    string verb = 9;
+    string socket = 10;
+    uint32 poll_ms = 11;
+    string key = 12; // この窓口の要求ID。既存形式のフィールドをそのまま使用する。
+    string reply = 13; // ProtocolResultのフィールド名。空なら書込み完了だけを待つ。
+    bool domain_state = 14; // 機能側がstateを指定する。Programは確定状態、DebugはVM状態。
+    string window = 15; // Web Bluetoothへ返す既存の受信フレーム上限フィールド。
+    bool latest = 16; // /eventsのうち途中値を最新1件へ集約できる通知。
+}
+message FrameSpec {
+    string channel = 1;
+    string selector = 2;
+    repeated uint32 operations = 3;
+    uint32 tail_max = 4;
+    uint32 tail_min = 5;
+    string position = 6; // ProtocolTransfer.positionはバイト単位。このフィールドだけ単位変換する。
+    uint32 unit = 7;
+    string length = 8; // 本体長を格納するヘッダーフィールド。符号化時はbody.lengthから決める。
+    string elements = 9; // 配列の要素数。dtypeに対応する幅で本体長と照合する。
+    string records = 10; // wireのrecord_setを参照し、全レコードを検査する。
+    bool utf8 = 11;
+    string confirm = 12; // ACKの進捗フィールド。DATAでは位置+要素数、BEGINでは0を照合する。
+    repeated uint32 ready_state = 13; // COMMIT後に待つ完了状態。失敗コードなら直ちに完了する。
+    string group = 14; // 共通uint8列転送の種類。
+    string phase = 15; // Begin/Data/Commit/Abort。
+    repeated ReplyEqual equal = 16; // 成功ACKが返す選択位置・消費した停止IDなど。
+}
+message ReplyEqual {
+    string response = 1;
+    string request = 2;
+}
+message CallSpec {
+    string rpc = 1; // device.protoのサービス.メソッド名。番号は参照先から取得する。
+    string channel = 2;
+    string group = 3; // 本体を共通分割送信する呼出し。
+}
+message TransferSpec {
+    string maximum = 1; // 参照先message全体または既存の上限フィールド。
+    string key = 2; // 同じ分割転送を識別する既存ヘッダーフィールド。
+    uint32 alignment = 3; // 可変長本体で必要な最大パディングの単位。
+    bool unknown_length = 4; // 既存Wi-Fi設定は全長を送らず、COMMITで確定する。
+    bool final_reply_only = 5; // 既存Wi-Fi設定は最後だけJSONを返す。
+}
+// wireへそのまま並べない共通のACK作成情報。実際の配置は既存Resultへ生成変換する。
+message TransferReceipt {
+    uint32 channel = 1;
+    uint32 id = 2;
+    uint32 operation = 3;
+    uint32 nonce = 4;
+    uint32 received = 5;
+    uint32 revision = 6;
+    uint32 window = 7;
+    RpcCode code = 8;
+    uint32 device_code = 9;
+    bool ready = 10;
+    uint32 state = 11;
+}
+message TransferPlan {
+    TransferGroup group = 1;
+    TransferPhase phase = 2;
+    uint32 key = 3;
+    uint32 maximum = 4;
+    uint32 revision = 5;
+    RpcCode code = 6;
+    bool unknown_length = 7;
+    bool implicit_position = 8;
+    bool final_reply_only = 9;
+}
+extend google.protobuf.EnumValueOptions { ChannelSpec channel = 52001; }
+extend google.protobuf.EnumValueOptions { CallSpec call = 52003; }
+extend google.protobuf.EnumValueOptions { TransferSpec transfer = 52004; }
+extend google.protobuf.FieldOptions { FrameSpec frame = 52002; }
+
+enum RpcCode {
+    RpcCode_Ok = 0;
+    RpcCode_Cancelled = 1;
+    RpcCode_DeadlineExceeded = 2;
+    RpcCode_Unavailable = 3;
+    RpcCode_Unsupported = 4;
+    RpcCode_InvalidArgument = 5;
+    RpcCode_Busy = 6;
+    RpcCode_Device = 7;
+    RpcCode_Internal = 8;
+}
+enum TransferPhase {
+    TransferPhase_None = 0;
+    TransferPhase_Begin = 1;
+    TransferPhase_Data = 2;
+    TransferPhase_Commit = 3;
+    TransferPhase_Abort = 4;
+}
+enum TransferGroup {
+    TransferGroup_None = 0;
+    TransferGroup_Program = 1 [(uroa.protocol.transfer) = { maximum: "uroa.wire.ProgramBundle" key: "transfer" alignment: 2 }];
+    TransferGroup_Breakpoints = 2 [(uroa.protocol.transfer) = { maximum: "uroa.wire.ProgramBundle.breakpoints" key: "request" }];
+    TransferGroup_Points = 3 [(uroa.protocol.transfer) = { maximum: "uroa.wire.ProgramBundle.points" key: "request" }];
+    TransferGroup_Registry = 4 [(uroa.protocol.transfer) = { maximum: "uroa.protocol.Limits.remoteBodyBytes" key: "nonce" }];
+    TransferGroup_RemoteResult = 5 [(uroa.protocol.transfer) = { maximum: "uroa.protocol.Limits.remoteBodyBytes" key: "id" }];
+    TransferGroup_Wifi = 6 [(uroa.protocol.transfer) = { maximum: "uroa.wire.ProvisionBody.jsonUtf8" unknown_length: true final_reply_only: true }];
+}
+// 通常Commandはdevice.protoのcommand宣言から収集する。別窓口を使う呼出しだけを列挙する。
+enum Call {
+    Call_Unspecified = 0;
+    Call_Register = 1 [(uroa.protocol.call) = { rpc: "Device.Register" channel: "DeviceInfo" }];
+    Call_Upload = 2 [(uroa.protocol.call) = { rpc: "Program.Upload" channel: "Program" group: "Program" }];
+    Call_Breakpoints = 3 [(uroa.protocol.call) = { rpc: "Debug.Breakpoints" channel: "DebugControl" group: "Breakpoints" }];
+    Call_Observe = 4 [(uroa.protocol.call) = { rpc: "Debug.Observe" channel: "DebugControl" }];
+    Call_Execute = 5 [(uroa.protocol.call) = { rpc: "Debug.Execute" channel: "DebugControl" }];
+    Call_WifiInfo = 6 [(uroa.protocol.call) = { rpc: "Wifi.Info" channel: "WifiConfig" group: "Wifi" }];
+    Call_WifiScan = 7 [(uroa.protocol.call) = { rpc: "Wifi.Scan" channel: "WifiConfig" group: "Wifi" }];
+    Call_WifiConfigure = 8 [(uroa.protocol.call) = { rpc: "Wifi.Configure" channel: "WifiConfig" group: "Wifi" }];
+    Call_WifiForget = 9 [(uroa.protocol.call) = { rpc: "Wifi.Forget" channel: "WifiConfig" group: "Wifi" }];
+    Call_Registry = 10 [(uroa.protocol.call) = { rpc: "RemoteSession.Configure" channel: "RemoteControl" group: "Registry" }];
+    Call_Acknowledge = 11 [(uroa.protocol.call) = { rpc: "RemoteSession.Acknowledge" channel: "RemoteControl" }];
+    Call_End = 12 [(uroa.protocol.call) = { rpc: "RemoteSession.End" channel: "RemoteControl" }];
+}
+// 通信の動作とは別の共通上限。生成時に定数とし、実行時の設定探索は行わない。
+message Limits {
+    uint32 result_timeout_ms = 1 [(uroa.fixed_value) = 10000];
+    uint32 transfer_idle_timeout_ms = 2 [(uroa.fixed_value) = 5000];
+    uint32 pending_calls = 3 [(uroa.fixed_value) = 32];
+    uint32 remote_requests = 4 [(uroa.fixed_value) = 8];
+    uint32 remote_bindings = 5 [(uroa.fixed_value) = 32];
+    uint32 arguments = 6 [(uroa.fixed_value) = 32];
+    uint32 string_bytes = 7 [(uroa.fixed_value) = 1024];
+    uint32 remote_body_bytes = 8 [(uroa.fixed_value) = 8192];
+    uint32 code_image_bytes = 9 [(uroa.fixed_value) = 131072];
+    uint32 snapshot_bytes = 10 [(uroa.fixed_value) = 262144];
+    uint32 poll_ms = 11 [(uroa.fixed_value) = 100];
+}
+enum Channel {
+    Channel_Unspecified = 0;
+    Channel_Command = 1 [(uroa.protocol.channel) = { uuid: "COMMAND" route: "Command" writable: true key: "sequence" reply: "status" }];
+    Channel_Telemetry = 2 [(uroa.protocol.channel) = { uuid: "TELEMETRY" maximum: 268 readable: true notifiable: true path: "/events" verb: "GET" poll_ms: 100 latest: true }];
+    Channel_Status = 3 [(uroa.protocol.channel) = { uuid: "STATUS" maximum: 12 readable: true notifiable: true path: "/events" verb: "GET" poll_ms: 100 key: "sequence" }];
+    Channel_WifiConfig = 4 [(uroa.protocol.channel) = { uuid: "WIFI_CONFIG" maximum: 20 writable: true provision: true reply: "wifi" }];
+    Channel_WifiResult = 5 [(uroa.protocol.channel) = { uuid: "WIFI_RESULT" maximum: 512 readable: true provision: true poll_ms: 100 }];
+    Channel_DeviceInfo = 6 [(uroa.protocol.channel) = { uuid: "DEVICE_INFO" route: "DeviceInfo" writable: true }];
+    Channel_Program = 7 [(uroa.protocol.channel) = { uuid: "BYTECODE" route: "Bytecode" writable: true key: "transfer" reply: "program" domain_state: true }];
+    Channel_ProgramResult = 8 [(uroa.protocol.channel) = { uuid: "BYTECODE_RESULT" route: "BytecodeResult" readable: true poll_ms: 100 key: "transfer" window: "frame" }];
+    Channel_DebugControl = 9 [(uroa.protocol.channel) = { uuid: "DEBUG_CONTROL" route: "DebugControl" writable: true key: "request" reply: "debug" domain_state: true }];
+    Channel_DebugResult = 10 [(uroa.protocol.channel) = { uuid: "DEBUG_RESULT" route: "DebugResult" readable: true poll_ms: 100 key: "request" }];
+    Channel_DebugEvent = 11 [(uroa.protocol.channel) = { uuid: "DEBUG_EVENT" route: "DebugEvent" readable: true notifiable: true poll_ms: 100 }];
+    Channel_DebugData = 12 [(uroa.protocol.channel) = { uuid: "DEBUG_DATA" route: "DebugData" readable: true }];
+    Channel_RemoteControl = 13 [(uroa.protocol.channel) = { uuid: "RPC_CONTROL" writable: true key: "sequence" reply: "remote" route: "RpcControl" }];
+    Channel_RemoteResult = 14 [(uroa.protocol.channel) = { uuid: "RPC_RESULT" readable: true poll_ms: 100 key: "sequence" route: "RpcResult" }];
+    Channel_RemoteEvent = 15 [(uroa.protocol.channel) = { uuid: "RPC_EVENT" readable: true poll_ms: 100 key: "id" route: "RpcEvent" }];
+    Channel_RemoteData = 16 [(uroa.protocol.channel) = { uuid: "f3641410-00b0-4240-ba50-05ca45bf8abc" readable: true route: "RpcData" }];
+}
+
+// 既存Remote v3は変更しない。新しい両端の実装・機能移行で一緒にv4へ切り替える。
+enum RemoteOperation {
+    RemoteOperation_None = 0;
+    RemoteOperation_Begin = 1;
+    RemoteOperation_Data = 2;
+    RemoteOperation_Commit = 3;
+    RemoteOperation_Acknowledge = 4;
+    RemoteOperation_End = 5;
+    RemoteOperation_ResultBegin = 6;
+    RemoteOperation_ResultData = 7;
+    RemoteOperation_ResultCommit = 8;
+    RemoteOperation_Select = 9;
+}
+enum RemoteKind {
+    RemoteKind_Empty = 0;
+    RemoteKind_Request = 1;
+    RemoteKind_Fault = 2;
+}
+enum ValueTag {
+    ValueTag_None = 0;
+    ValueTag_Integer = 1;
+    ValueTag_Float = 2;
+    ValueTag_String = 3;
+    ValueTag_Array = 4;
+}
+enum DataType {
+    DataType_None = 0;
+    DataType_Uint8 = 1;
+    DataType_Float32 = 2;
+}
+message NoHeader {}
+message RemoteHeader4 {
+    uint32 version = 1 [(uroa.bits) = 8, (uroa.fixed_value) = 4];
+    RemoteOperation op = 2 [(uroa.bits) = 8, (uroa.min_value) = 1];
+    uint32 sequence = 3 [(uroa.bits) = 16];
+    uint32 nonce = 4;
+}
+message RemoteBegin4 {
+    uint32 version = 1 [(uroa.bits) = 8, (uroa.fixed_value) = 4];
+    RemoteOperation op = 2 [(uroa.bits) = 8, (uroa.min_value) = 1];
+    uint32 sequence = 3 [(uroa.bits) = 16];
+    uint32 nonce = 4;
+    uint32 total = 5 [(uroa.bits) = 16, (uroa.max_value) = 8192];
+}
+message RemoteData4 {
+    uint32 version = 1 [(uroa.bits) = 8, (uroa.fixed_value) = 4];
+    RemoteOperation op = 2 [(uroa.bits) = 8, (uroa.min_value) = 1];
+    uint32 sequence = 3 [(uroa.bits) = 16];
+    uint32 nonce = 4;
+    uint32 offset = 5 [(uroa.bits) = 16, (uroa.max_value) = 8192];
+}
+message RemoteRequestId4 {
+    uint32 version = 1 [(uroa.bits) = 8, (uroa.fixed_value) = 4];
+    RemoteOperation op = 2 [(uroa.bits) = 8, (uroa.min_value) = 1];
+    uint32 sequence = 3 [(uroa.bits) = 16];
+    uint32 nonce = 4;
+    uint32 id = 5 [(uroa.min_value) = 1];
+}
+message RemoteReplyBegin4 {
+    uint32 version = 1 [(uroa.bits) = 8, (uroa.fixed_value) = 4];
+    RemoteOperation op = 2 [(uroa.bits) = 8, (uroa.min_value) = 1];
+    uint32 sequence = 3 [(uroa.bits) = 16];
+    uint32 nonce = 4;
+    uint32 id = 5 [(uroa.min_value) = 1];
+    RpcCode code = 6 [(uroa.bits) = 8];
+    uint32 reserved = 7 [(uroa.bits) = 8, (uroa.fixed_value) = 0];
+    uint32 total = 8 [(uroa.bits) = 16, (uroa.max_value) = 8192];
+}
+message RemoteReplyData4 {
+    uint32 version = 1 [(uroa.bits) = 8, (uroa.fixed_value) = 4];
+    RemoteOperation op = 2 [(uroa.bits) = 8, (uroa.min_value) = 1];
+    uint32 sequence = 3 [(uroa.bits) = 16];
+    uint32 nonce = 4;
+    uint32 id = 5 [(uroa.min_value) = 1];
+    uint32 offset = 6 [(uroa.bits) = 16, (uroa.max_value) = 8192];
+}
+message RemoteSelect4 {
+    uint32 version = 1 [(uroa.bits) = 8, (uroa.fixed_value) = 4];
+    RemoteOperation op = 2 [(uroa.bits) = 8, (uroa.min_value) = 1];
+    uint32 sequence = 3 [(uroa.bits) = 16];
+    uint32 nonce = 4;
+    uint32 id = 5 [(uroa.min_value) = 1];
+    uint32 offset = 6 [(uroa.bits) = 16, (uroa.max_value) = 8192];
+    uint32 length = 7 [(uroa.bits) = 16, (uroa.max_value) = 1024];
+}
+message RemoteResult4 {
+    uint32 version = 1 [(uroa.bits) = 8, (uroa.fixed_value) = 4];
+    RemoteOperation op = 2 [(uroa.bits) = 8, (uroa.min_value) = 1];
+    uint32 sequence = 3 [(uroa.bits) = 16];
+    uint32 nonce = 4;
+    RpcCode code = 5 [(uroa.bits) = 8];
+    uint32 state = 6 [(uroa.bits) = 8, (uroa.max_value) = 2];
+    uint32 received = 7 [(uroa.bits) = 16, (uroa.max_value) = 8192];
+    uint32 reserved = 8 [(uroa.fixed_value) = 0];
+    uint32 extra = 9 [(uroa.fixed_value) = 0];
+}
+message RemoteEvent4 {
+    uint32 version = 1 [(uroa.bits) = 8, (uroa.fixed_value) = 4];
+    RemoteKind kind = 2 [(uroa.bits) = 8];
+    uint32 nonce = 3;
+    uint32 id = 4;
+    uint32 object = 5 [(uroa.bits) = 16];
+    uint32 method = 6 [(uroa.bits) = 16];
+    uint32 argc = 7 [(uroa.bits) = 8, (uroa.max_value) = 32];
+    uint32 flags = 8 [(uroa.bits) = 8, (uroa.max_value) = 1];
+    uint32 total = 9 [(uroa.bits) = 16, (uroa.max_value) = 8192];
+    RpcCode code = 10 [(uroa.bits) = 8];
+    uint32 reserved = 11 [(uroa.bits) = 8, (uroa.fixed_value) = 0];
+}
+message RegistryHeader4 {
+    uint32 version = 1 [(uroa.bits) = 8, (uroa.fixed_value) = 4];
+    uint32 count = 2 [(uroa.bits) = 8, (uroa.max_value) = 32];
+    uint32 reserved = 3 [(uroa.bits) = 16, (uroa.fixed_value) = 0];
+}
+message RegistryRecord4 {
+    uint32 native = 1 [(uroa.bits) = 16];
+    uint32 object = 2 [(uroa.bits) = 16, (uroa.min_value) = 1];
+    uint32 method = 3 [(uroa.bits) = 16];
+    uint32 class_id = 4 [(uroa.bits) = 16];
+    uint32 argc = 5 [(uroa.bits) = 8, (uroa.max_value) = 32];
+    uint32 flags = 6 [(uroa.bits) = 8, (uroa.max_value) = 1];
+    ValueTag result = 7 [(uroa.bits) = 8];
+    DataType dtype = 8 [(uroa.bits) = 8];
+}
+message RegistryArgument4 {
+    ValueTag type = 1 [(uroa.bits) = 8];
+    DataType dtype = 2 [(uroa.bits) = 8];
+}
+message NoneValue { uint32 kind = 1 [(uroa.bits) = 8, (uroa.fixed_value) = 0]; }
+message IntegerValue {
+    uint32 kind = 1 [(uroa.bits) = 8, (uroa.fixed_value) = 1];
+    sint32 value = 2;
+}
+message FloatValue {
+    uint32 kind = 1 [(uroa.bits) = 8, (uroa.fixed_value) = 2];
+    float value = 2;
+}
+message StringValue {
+    uint32 kind = 1 [(uroa.bits) = 8, (uroa.fixed_value) = 3];
+    uint32 length = 2 [(uroa.bits) = 16, (uroa.max_value) = 1024];
+}
+message ArrayValue {
+    uint32 kind = 1 [(uroa.bits) = 8, (uroa.fixed_value) = 4];
+    DataType dtype = 2 [(uroa.bits) = 8, (uroa.min_value) = 1];
+    uint32 elements = 3;
+}
+
+message ProtocolRequest {
+    oneof data {
+        uroa.device.CommandPacket command = 1 [(uroa.protocol.frame) = { channel: "Command" }];
+        NoHeader devices = 2 [(uroa.protocol.frame) = { channel: "DeviceInfo" records: "DeviceInfoRecords" }];
+        uroa.wire.DebugHeader query = 3 [(uroa.protocol.frame) = { channel: "DebugControl" selector: "op" operations: 4 }];
+        uroa.wire.DebugHeader clear = 4 [(uroa.protocol.frame) = { channel: "DebugControl" selector: "op" operations: 6 }];
+        uroa.wire.DebugChunk select = 5 [(uroa.protocol.frame) = { channel: "DebugControl" selector: "op" operations: 5 equal: { response: "value" request: "offset" } }];
+        uroa.wire.DebugExecute execute = 6 [(uroa.protocol.frame) = { channel: "DebugControl" selector: "op" operations: [10, 11, 12, 13] equal: { response: "value" request: "stopId" } }];
+        RemoteRequestId4 acknowledge = 7 [(uroa.protocol.frame) = { channel: "RemoteControl" selector: "op" operations: 4 }];
+        RemoteHeader4 end = 8 [(uroa.protocol.frame) = { channel: "RemoteControl" selector: "op" operations: 5 }];
+        RemoteSelect4 remote_select = 9 [(uroa.protocol.frame) = { channel: "RemoteControl" selector: "op" operations: 9 equal: { response: "received" request: "offset" } }];
+        uroa.wire.ProvisionFrame wifi_reset = 10 [(uroa.protocol.frame) = { channel: "WifiConfig" selector: "op" operations: 0 }];
+        uroa.wire.ProvisionFrame wifi_commit = 11 [(uroa.protocol.frame) = { channel: "WifiConfig" selector: "op" operations: 2 }];
+    }
+}
+message ProtocolResult {
+    oneof data {
+        uroa.device.StatusPacket status = 1 [(uroa.protocol.frame) = { channel: "Status" }];
+        uroa.wire.TransferResult program = 2 [(uroa.protocol.frame) = { channel: "ProgramResult" }];
+        uroa.wire.DebugResult debug = 3 [(uroa.protocol.frame) = { channel: "DebugResult" }];
+        RemoteResult4 remote = 4 [(uroa.protocol.frame) = { channel: "RemoteResult" }];
+        NoHeader wifi = 5 [(uroa.protocol.frame) = { channel: "WifiResult" tail_max: 512 tail_min: 1 utf8: true }];
+    }
+}
+message ProtocolNotification {
+    oneof data {
+        uroa.device.TelemetryHeader telemetry = 1 [(uroa.protocol.frame) = { channel: "Telemetry" records: "TelemetryRecords" }];
+        uroa.device.StatusPacket status = 2 [(uroa.protocol.frame) = { channel: "Status" }];
+        uroa.wire.DebugEvent debug = 3 [(uroa.protocol.frame) = { channel: "DebugEvent" }];
+        RemoteEvent4 remote = 4 [(uroa.protocol.frame) = { channel: "RemoteEvent" }];
+    }
+}
+message ProtocolTransfer {
+    oneof data {
+        uroa.wire.TransferHeader program_begin = 1 [(uroa.protocol.frame) = { channel: "Program" selector: "op" operations: 1 position: "position" unit: 1 confirm: "received" group: "Program" phase: "Begin" }];
+        uroa.wire.TransferHeader program_data = 2 [(uroa.protocol.frame) = { channel: "Program" selector: "op" operations: 2 tail_max: 1014 tail_min: 1 position: "position" unit: 1 confirm: "received" group: "Program" phase: "Data" }];
+        uroa.wire.TransferHeader program_commit = 3 [(uroa.protocol.frame) = { channel: "Program" selector: "op" operations: 3 ready_state: [2, 4] group: "Program" phase: "Commit" }];
+        uroa.wire.TransferHeader program_abort = 4 [(uroa.protocol.frame) = { channel: "Program" selector: "op" operations: 4 group: "Program" phase: "Abort" }];
+        uroa.wire.DebugBegin breakpoints_begin = 5 [(uroa.protocol.frame) = { channel: "DebugControl" selector: "op" operations: 1 position: "count" unit: 2 confirm: "value" group: "Breakpoints" phase: "Begin" }];
+        uroa.wire.DebugData breakpoints_data = 6 [(uroa.protocol.frame) = { channel: "DebugControl" selector: "op" operations: 2 tail_max: 8 tail_min: 2 position: "index" unit: 2 confirm: "value" group: "Breakpoints" phase: "Data" }];
+        uroa.wire.DebugHeader breakpoints_commit = 7 [(uroa.protocol.frame) = { channel: "DebugControl" selector: "op" operations: 3 group: "Breakpoints" phase: "Commit" }];
+        uroa.wire.DebugBegin points_begin = 8 [(uroa.protocol.frame) = { channel: "DebugControl" selector: "op" operations: 7 position: "count" unit: 2 confirm: "value" group: "Points" phase: "Begin" }];
+        uroa.wire.DebugData points_data = 9 [(uroa.protocol.frame) = { channel: "DebugControl" selector: "op" operations: 8 tail_max: 8 tail_min: 2 position: "index" unit: 2 confirm: "value" group: "Points" phase: "Data" }];
+        uroa.wire.DebugHeader points_commit = 10 [(uroa.protocol.frame) = { channel: "DebugControl" selector: "op" operations: 9 group: "Points" phase: "Commit" }];
+        NoHeader snapshot_data = 11 [(uroa.protocol.frame) = { channel: "DebugData" tail_max: 20 tail_min: 1 }];
+        RemoteBegin4 remote_begin = 12 [(uroa.protocol.frame) = { channel: "RemoteControl" selector: "op" operations: 1 position: "total" unit: 1 confirm: "received" group: "Registry" phase: "Begin" }];
+        RemoteData4 remote_data = 13 [(uroa.protocol.frame) = { channel: "RemoteControl" selector: "op" operations: 2 tail_max: 1014 tail_min: 1 position: "offset" unit: 1 confirm: "received" group: "Registry" phase: "Data" }];
+        RemoteHeader4 remote_commit = 14 [(uroa.protocol.frame) = { channel: "RemoteControl" selector: "op" operations: 3 group: "Registry" phase: "Commit" }];
+        RemoteHeader4 remote_abort = 15 [(uroa.protocol.frame) = { channel: "RemoteControl" selector: "op" operations: 5 group: "Registry" phase: "Abort" }];
+        RemoteReplyBegin4 result_begin = 16 [(uroa.protocol.frame) = { channel: "RemoteControl" selector: "op" operations: 6 position: "total" unit: 1 confirm: "received" group: "RemoteResult" phase: "Begin" }];
+        RemoteReplyData4 result_data = 17 [(uroa.protocol.frame) = { channel: "RemoteControl" selector: "op" operations: 7 tail_max: 1010 tail_min: 1 position: "offset" unit: 1 confirm: "received" group: "RemoteResult" phase: "Data" }];
+        RemoteRequestId4 result_commit = 18 [(uroa.protocol.frame) = { channel: "RemoteControl" selector: "op" operations: 8 group: "RemoteResult" phase: "Commit" }];
+        NoHeader remote_body = 19 [(uroa.protocol.frame) = { channel: "RemoteData" tail_max: 1024 tail_min: 1 }];
+        uroa.wire.ProvisionFrame wifi_data = 20 [(uroa.protocol.frame) = { channel: "WifiConfig" selector: "op" operations: 1 tail_max: 19 tail_min: 1 group: "Wifi" phase: "Data" }];
+    }
+        uroa.wire.ProvisionFrame wifi_begin = 21 [(uroa.protocol.frame) = { channel: "WifiConfig" selector: "op" operations: 0 group: "Wifi" phase: "Begin" }];
+        uroa.wire.ProvisionFrame wifi_commit = 22 [(uroa.protocol.frame) = { channel: "WifiConfig" selector: "op" operations: 2 group: "Wifi" phase: "Commit" }];
+}
+message ProtocolValue {
+    oneof data {
+        NoneValue none = 1 [(uroa.protocol.frame) = { selector: "kind" operations: 0 }];
+        IntegerValue integer = 2 [(uroa.protocol.frame) = { selector: "kind" operations: 1 }];
+        FloatValue real = 3 [(uroa.protocol.frame) = { selector: "kind" operations: 2 }];
+        StringValue text = 4 [(uroa.protocol.frame) = { selector: "kind" operations: 3 length: "length" tail_max: 1024 utf8: true }];
+        ArrayValue array = 5 [(uroa.protocol.frame) = { selector: "kind" operations: 4 elements: "elements" tail_max: 8186 }];
+    }
+}

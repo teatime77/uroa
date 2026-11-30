@@ -8,7 +8,7 @@ import type { RobotWifi } from "../ble-wifi/robot-wifi";
 import type { RpcByteView, RpcCode } from "../protocol/protocol-types";
 
 /** 同じ世代番号のBLEとWi-Fiを区別する。値は端末間へ送る追加ヘッダーではない。 */
-export declare enum ControlSource {
+export enum ControlSource {
     /** BLE接続。 */
     Ble = 0,
     /** Wi-Fiの認証済み操作接続。 */
@@ -24,7 +24,7 @@ export interface ControlSession {
 }
 
 /** 接続状態の通知分類。認証の進行や機器操作の状態は混ぜない。 */
-export declare enum TransportState {
+export enum TransportState {
     /** 共通I/O受付を停止した。 */
     Stopped = 0,
     /** 認証・利用条件を満たし、I/Oを受け付けられる。 */

@@ -1,10 +1,7 @@
 /**
- * ブラウザ受付・BLE公開定義・ESP32の開始を1組として所有する。
- * device-rpc.tsの共通APIから既存のBLE通信を呼ぶ。rpc-protocol.tsが通信契約、
- * BrowserRemoteRuntimeがメソッド実行、PythonBlockが編集と全体Stopを担当する。
- * 同じbuildからブラウザ受付とRPC登録を作り、PythonBlockが続いてそのbuildのESP32コードを転送・開始する。
- * 登録の再使用・別接続との混在は実行世代とESP32の1回限りの開始で拒否し、動的指紋を送らない。
- * 第3段階は整数通知だけ。Worker受付後にACKし、メソッド失敗は表示と全体停止へ伝える。
+ * 同じ生成結果のBrowser実行とESP32の登録・コード転送・開始を一組で所有する。
+ * 共通RpcがBLE／Wi-Fiの配送を担当し、BrowserRemoteRuntimeが公開メソッドを実行する。
+ * この所有者はWorker受付後にACKし、メソッド失敗を表示と全体停止へ伝える。
  */
 import { diagramDevice } from "../ble-wifi/device-connection";
 import { encodeRpcConfiguration, rpcProtocol } from "../ble-wifi/rpc-protocol";
@@ -16,13 +13,13 @@ import type { RemoteProgramBuild } from "./remote";
 /** 同一ページで使い回さないRPC実行世代。初期値もページの再読込を考慮して選ぶ。 */
 let nextNonce = crypto.getRandomValues(new Uint32Array(1))[0] & 0x7FFFFFFF;
 
-/** BLEの要求キューをブラウザVMへ配送し、終了・エラー時に両側を止める。 */
-export class RemoteBleSession {
+/** 共通Rpcの要求をブラウザVMへ配送し、終了・エラー時に両側を止める。 */
+export class RemoteSession {
     /** Remoteの実行元。終了通知までWorkerを保持する。 */
     private readonly runtime = new BrowserRemoteRuntime();
     /** 設定・メソッド受付の生存期間。 */
     private readonly controller = new AbortController();
-    /** BLEの現接続へ限定したRPC窓口。 */
+    /** 現在の機器接続へ限定したRPC窓口。 */
     private transport?: RpcClient<RemoteRpcCalls>;
     /** 配送ループ。通常のESP32終了後も未ACK要求を配送する。 */
     private pump?: Promise<void>;
@@ -59,8 +56,8 @@ export class RemoteBleSession {
         }
         const task = (async () => {
             this.controller.signal.throwIfAborted();
-            if (diagramDevice.state.phase !== "connected" || diagramDevice.state.transport !== "ble") {
-                throw new Error("第3段階のRPCにはBLE接続が必要です");
+            if (diagramDevice.state.phase !== "connected") {
+                throw new Error("RPCには機器との接続が必要です");
             }
             await diagramDevice.rpc.call("program.stop");
             this.controller.signal.throwIfAborted();
@@ -140,6 +137,7 @@ export class RemoteBleSession {
             await this.runtime.stop();
             await this.preparing?.catch(() => undefined);
             await this.pump;
+            await this.transport?.call("registry.end").catch(() => undefined);
         })();
         return this.closing;
     }

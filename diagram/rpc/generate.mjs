@@ -12,7 +12,7 @@
  * 段階転送はupload-generatorの接続表から共通手順を使う。追加CRC・自動再送は持たない。
  * wire-generatorはreply宣言から結果照合・返信を、wire-commands-generatorはservice/rpcから要求・振分けを生成する。
  * 専用wire窓口のサーバーは教材側control_rpc.generated.h/.cppへ出力し、Protocolから教材クラスへ依存させない。
- * 既存C++の生成先は退避したlib/protocol-legacy。新しいlib/protocolの対称な宣言とは混在させない。
+ * 既存C++の生成先は退避したlib/protocol-legacy。完成形Protocolはprotocol-generatorから両側へ別途生成する。
  * 認証・セッション世代・VMの状態遷移は既存の通信所有者に残す。
  * 固定値・enum・下限は通常の形式検査へ生成する。C++復号は値を保持し、検査は別関数とする。
  * 既定はWebだけを生成する。--esp32で隣接ESP32のヘッダー・実装も更新・照合する。
@@ -26,6 +26,7 @@ import protobuf from "protobufjs";
 import { generateWire } from "./wire-generator.mjs";
 import { generateJson } from "./json-generator.mjs";
 import { codecDirections } from "./codec-directions.mjs";
+import { generateProtocol } from "./protocol-generator.mjs";
 
 /** 生成元と明示的な出力先。作業ディレクトリーには依存しない。 */
 const directory = dirname(fileURLToPath(import.meta.url));
@@ -180,7 +181,7 @@ for (const service of services) {
         methods.push({ name, service: service.name, method: method.name, serviceId, methodId, transport,
             scope, subscription, hasRequest: method.resolvedRequestType.name !== "Empty",
             synchronous: option(method, "synchronous", false), priority: option(method, "priority", false),
-            completion: option(method, "completion", "subscription"), ioTimeoutMs: option(method, "io_timeout_ms", 0),
+            completion: option(method, "completion", "subscription"),
             request: method.resolvedRequestType.name, response: method.resolvedResponseType.name,
             command: aggregateOption(method, "command") });
     }
@@ -196,8 +197,8 @@ for (const method of commandMethods) {
         `Command対応が不正: ${method.name}`);
     const request = schema.lookupType(method.request);
     requireCondition(["device", "internal"].includes(method.scope) && !method.subscription && !method.synchronous && method.response === "Empty"
-        && ["ack", "initialized"].includes(method.completion) && method.transport === "both" && Number.isInteger(method.ioTimeoutMs) && method.ioTimeoutMs > 0,
-        `Commandの経路・完了条件・期限が不正: ${method.name}`);
+        && ["ack", "initialized"].includes(method.completion) && method.transport === "both",
+        `Commandの経路・完了条件が不正: ${method.name}`);
     const variants = Array.isArray(binding.cases) ? binding.cases : [binding.cases];
     requireCondition(binding.selector ? request.fields[binding.selector]?.type === "string" : variants.length === 1,
         `Commandの分岐フィールドが不正: ${method.name}`);
@@ -517,7 +518,7 @@ function controlFactoryText(name, selected, internal = false) {
         }
         lines.push(internal ? "            const context: ControlCallContext = {};"
             : `            const context = hooks.${method.service}?.({ name: ${JSON.stringify(method.name)}, request: ${method.hasRequest ? "request" : "undefined"} }, options) ?? {};`,
-            `            return invokeControl(transport, packet, signed, rpcMethods[${JSON.stringify(method.name)}], context, options);`, "        },");
+            `            return invokeControl(transport, packet, signed, context, options);`, "        },");
     }
     return [...lines, "    };", "}"].join("\n");
 }
@@ -538,7 +539,7 @@ const traceNames = Object.fromEntries(Object.entries(opcodeEnum.values).filter((
 const controlSource = [header,
     '/** 通常Commandの要求作成・送信・Status結果を生成する。機器状態はサービスフック、ACK待ちは共通exchangeが所有する。 */',
     'import { RpcCode, RpcError, type RpcCallOptions } from "./rpc-client";',
-    'import type { ControlConnection, ControlCallContext, ControlExchangePolicy } from "./control-connection";',
+    'import type { ControlConnection, ControlCallContext } from "./control-connection";',
     'import { encodeCommandPacket } from "./device-rpc-codec.generated";',
     `import { CommandOpcode, ${resultEnum.name}, rpcMethods, type CommandPacket, type StatusPacket, type DeviceRpcCalls, type InternalControlRpcCalls, ${[...new Set(publicCommands.map(method => method.request))].map(name => `type ${name}`).join(", ")} } from "./device-rpc.generated";`,
     `/** sequence 0を自発通知用に残し、最大値の次は1へ戻す。 */\nexport const controlMaxSequence = ${commandLayout.fields.find(field => field.name === "sequence").maximum};`,
@@ -555,7 +556,7 @@ function commandResult(status: StatusPacket): void {
 }`,
     `/** 宣言から作った要求を現在の経路へ送る。取消・世代の最終検査後に共通exchangeがACKフックを実行する。 */
 async function invokeControl(transport: ControlConnection, packet: Omit<CommandPacket, "sequence">, signed: boolean,
-    policy: ControlExchangePolicy, context: ControlCallContext, options?: RpcCallOptions): Promise<void> {
+    context: ControlCallContext, options?: RpcCallOptions): Promise<void> {
     if (context.skip) {
         return;
     }
@@ -568,7 +569,7 @@ async function invokeControl(transport: ControlConnection, packet: Omit<CommandP
         const diagnostic = operation ? { operation, channel: packet.channel, value: packet.value, duration: packet.duration } : undefined;
         await transport.exchange(sequence => encodeCommandPacket({ ...packet, sequence,
             value: signed ? packet.value & ${commandLayout.fields.find(field => field.name === "value").maximum} : packet.value }),
-            commandResult, policy, context, options, diagnostic);
+            commandResult, context, options, diagnostic);
     }
     catch (error) {
         context.failed?.(error);
@@ -582,7 +583,7 @@ const serverServices = [...new Set(serverCases.filter(entry => !entry.server.sta
 const memberName = name => name[0].toLowerCase() + name.slice(1);
 const argsText = args => args.map(arg => `${arg.type}${arg.type.endsWith("&") ? "" : " "}${arg.name}`).join(", ");
 const serverHeader = ["/**", " * @file control_rpc.generated.h", " * @brief device.proto/wire.protoから生成したサービスと応答。手動編集しない。", " */",
-    "#pragma once", '#include "uroa_rpc.generated.h"', '#include "control_session.h"', "", "namespace uroa {", "    namespace rpc {",
+    "#pragma once", '#include "uroa_rpc.generated.h"', '#include "control_context.h"', "", "namespace uroa {", "    namespace rpc {",
     "        /**", "         * @brief loop()が取得する指令状態。角度は既存cdeg、速度は%で渡す。", "         */",
     "        struct ControlStatusState {",
     "            uint8_t flags; ///< 機器と制御の状態。",
@@ -669,15 +670,16 @@ const outputs = [[resolve(directory, "../ts/ble-wifi/device-rpc.generated.ts"), 
     [resolve(directory, "../ts/ble-wifi/device-rpc-codec.generated.ts"), tsCodecSource],
     [resolve(directory, "../ts/ble-wifi/device-control.generated.ts"), controlSource]];
 if (flags.has("--esp32")) {
-    outputs.push([resolve(directory, "../../../esp32/lib/protocol-legacy/include/uroa_rpc.generated.h"), cpp]);
-    outputs.push([resolve(directory, "../../../esp32/lib/protocol-legacy/src/uroa_rpc.generated.cpp"), cppSource]);
-    outputs.push([resolve(directory, "../../../esp32/lib/protocol-legacy/include/uroa_wire.generated.h"), wire.cppHeader]);
-    outputs.push([resolve(directory, "../../../esp32/lib/protocol-legacy/src/uroa_wire.generated.cpp"), wire.cpp]);
+    outputs.push([resolve(directory, "../../../esp32/lib/protocol/include/uroa_rpc.generated.h"), cpp]);
+    outputs.push([resolve(directory, "../../../esp32/lib/protocol/src/uroa_rpc.generated.cpp"), cppSource]);
+    outputs.push([resolve(directory, "../../../esp32/lib/protocol/include/uroa_wire.generated.h"), wire.cppHeader]);
+    outputs.push([resolve(directory, "../../../esp32/lib/protocol/src/uroa_wire.generated.cpp"), wire.cpp]);
     outputs.push([resolve(directory, "../../../esp32/lib/wifi/include/uroa_json.generated.h"), json.cppHeader]);
     outputs.push([resolve(directory, "../../../esp32/lib/wifi/src/uroa_json.generated.cpp"), json.cpp]);
-    outputs.push([resolve(directory, "../../../esp32/app/diagram-control/include/control_rpc.generated.h"), serverHeader + wire.serverHeader]);
-    outputs.push([resolve(directory, "../../../esp32/app/diagram-control/src/control_rpc.generated.cpp"), serverSource + wire.serverCpp]);
+    outputs.push([resolve(directory, "../../../esp32/lib/services/include/control_rpc.generated.h"), serverHeader + wire.serverHeader]);
+    outputs.push([resolve(directory, "../../../esp32/lib/services/src/control_rpc.generated.cpp"), serverSource + wire.serverCpp]);
 }
+outputs.push(...generateProtocol(directory, flags.has("--esp32")));
 for (const [path, content] of outputs) {
     if (flags.has("--check")) {
         let existing;
@@ -693,4 +695,4 @@ for (const [path, content] of outputs) {
         writeFileSync(path, content, "utf8");
     }
 }
-console.log(`RPC ${flags.has("--check") ? "checked" : "generated"}: ${methods.length} methods, ${outputs.length} files (control/wire/JSON), ${fingerprint.slice(0, 12)}`);
+console.log(`RPC ${flags.has("--check") ? "checked" : "generated"}: ${methods.length} methods, ${outputs.length} files (control/wire/JSON/protocol), ${fingerprint.slice(0, 12)}`);

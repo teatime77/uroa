@@ -5,7 +5,7 @@
  * 経路別通信はBLEControlTransportとRobotWifi、共通の待ち列とACK照合はControlConnectionへ委譲する。
  * 通常StatusはControlConnectionが生成codecで復号・検査した値を使い、生バイトの再解釈を行わない。
  */
-import { readTransferResult, wireLayouts, wireDefaults } from "./device-wire.generated";
+
 import { makeProvisionQuery, provisionOps } from "./device-json.generated";
 import { gattUuids as BLE_UUID } from "./device-wire.generated";
 import { Vec2 } from "@i18n";
@@ -22,7 +22,6 @@ import { createControlCalls, type ServoControlInvocation, type ProgramControlInv
 import { BLEControlTransport, type ControlCharacteristic } from "./ble-control-transport";
 import { type BytecodeReceipt, type BytecodeProgress, type BytecodeDeployment } from "./bytecode-transfer";
 import { PythonDebugTransport, type DebugSnapshot, type DebugEvent, type DebugAction } from "./debug-protocol";
-import type { RpcChannel } from "./rpc-protocol";
 import { RpcTransport } from "./rpc-protocol";
 import { RpcClient, RpcCode, RpcError, rpcSignal } from "./rpc-client";
 import type { DeviceRpcCalls, DeviceRpcClient, DeviceRpcSubscriptions, RemoteRpcCalls } from "./device-rpc";
@@ -192,10 +191,6 @@ export class DeviceConnection {
      */
     private debuggerSending = false;
     /**
-     * 接続内で再利用しないデバッグ要求IDの採番状態。
-     */
-    private debugRequestId = 0;
-    /**
      * 停止値・取得エラー・VM状態を購読する処理の集合。
      */
     private debugListeners = new Set<(snapshot?: DebugSnapshot, error?: Error, event?: DebugEvent) => void>();
@@ -286,7 +281,7 @@ export class DeviceConnection {
     /** Python Remoteの実行ごとに窓口を束縛し、専用プロトコルの操作も共通のcall()で公開する。 */
     private async openRemote(nonce: number): Promise<RpcClient<RemoteRpcCalls>> {
         const generation = this.generation;
-        const transport = new RpcTransport(await this.openRpc(), nonce);
+        const transport = new RpcTransport(this.control, nonce);
         return new RpcClient<RemoteRpcCalls>({
             "registry.configure": (request, options) => transport.configure(request.config, rpcSignal(options)),
             "request.read": () => transport.read(),
@@ -547,7 +542,7 @@ export class DeviceConnection {
         }
         this.closing = true;
         this.resetDebugger();
-        this.debugRequestId = 0;
+
         this.bytecodeReceipt = undefined;
         this.bytecodeProgress = undefined;
         this.generation++;
@@ -625,88 +620,14 @@ export class DeviceConnection {
             const service = await server.getPrimaryService(BLE_UUID.service);
             this.service = service;
             check();
-            stage = "指令Characteristic取得";
-            const tx = await service.getCharacteristic(BLE_UUID.command);
-            check();
-            stage = "状態Characteristic取得";
-            const status = await service.getCharacteristic(BLE_UUID.status);
-            check();
-            stage = "センサーCharacteristic取得";
-            const rx = await service.getCharacteristic(BLE_UUID.telemetry);
-            check();
-            stage = "機器情報Characteristic取得";
-            const deviceInfo = await service.getCharacteristic(BLE_UUID.deviceInfo);
-            check();
-            this.control.bind(new BLEControlTransport(tx, status, rx, deviceInfo, () =>
-                this.generation === generation && !!selected?.gatt?.connected, async () => {
+            this.control.bind(new BLEControlTransport(
+                () => this.generation === generation && !!selected?.gatt?.connected,
+                async uuid => {
                     check();
-                    const write = await service.getCharacteristic(BLE_UUID.bytecode);
+                    const characteristic = await service.getCharacteristic(uuid);
                     check();
-                    const result = await service.getCharacteristic(BLE_UUID.bytecodeResult);
-                    check();
-                    const capability = await result.readValue();
-                    check();
-                    if (capability.byteLength !== wireLayouts.TransferResult.byteLength) {
-                        throw new Error("コード転送対応のファームウェアへ更新してください。");
-                    }
-                    const transfer = readTransferResult(capability);
-                    if (transfer.version !== wireDefaults.TransferHeader.version) {
-                        throw new Error("一括転送対応のファームウェアへ更新してください。");
-                    }
-                    const packetLength = transfer.frame;
-                    if (packetLength < 20 || packetLength > 244) {
-                        throw new Error(`ESP32のBLE転送サイズが不正です: ${packetLength}バイト。`);
-                    }
-                    return {
-                        packetLength,
-                        write: bytes => write.writeValueWithResponse(bytes),
-                        readResult: () => result.readValue(),
-                    };
-                }, async () => {
-                    check();
-                    const control = await service.getCharacteristic(BLE_UUID.debugControl);
-                    check();
-                    const result = await service.getCharacteristic(BLE_UUID.debugResult);
-                    check();
-                    const event = await service.getCharacteristic(BLE_UUID.debugEvent);
-                    check();
-                    const data = await service.getCharacteristic(BLE_UUID.debugData);
-                    check();
-                    return {
-                        writeControl: bytes => control.writeValueWithResponse(bytes),
-                        readResult: () => result.readValue(),
-                        readEvent: () => event.readValue(),
-                        readData: () => data.readValue(),
-                        startEvents: () => event.startNotifications(),
-                        subscribeEvents: listener => {
-                            event.addEventListener("characteristicvaluechanged", listener);
-                            return () => {
-                                event.removeEventListener("characteristicvaluechanged", listener);
-                            };
-                        },
-                    };
-                }, async () => {
-                    check();
-                    const control = await service.getCharacteristic(BLE_UUID.rpcControl);
-                    check();
-                    const result = await service.getCharacteristic(BLE_UUID.rpcResult);
-                    check();
-                    const event = await service.getCharacteristic(BLE_UUID.rpcEvent);
-                    check();
-                    return { writeControl: bytes => control.writeValueWithResponse(bytes),
-                        readResult: () => result.readValue(), readEvent: () => event.readValue() };
+                    return characteristic;
                 }));
-            stage = "状態通知登録";
-            await status.startNotifications();
-            check();
-            stage = "センサー通知登録";
-            await rx.startNotifications();
-            check();
-            stage = "初期状態取得";
-            const initialStatus = await status.readValue();
-            check();
-            this.control.receive(initialStatus, "status");
-            check();
             stage = "INFO応答確認";
             await this.commandCalls["device.info"](); // INFO ACK confirms application readiness, not motion completion.
             check();
@@ -749,10 +670,10 @@ export class DeviceConnection {
             await this.commandCalls["servo.stop"]();
             await this.control.internalCalls["control.stream"]({ rate: 0 });
             this.requestedRate = 0;
-            const tx = await this.service.getCharacteristic(BLE_UUID.wifiConfig);
-            const rx = await this.service.getCharacteristic(BLE_UUID.wifiResult);
-            if (generation !== this.generation) return;
-            this.wifiSetup = new BLEWifiSetup(tx as BLECharacteristic & { /** 現在のGATT特性値を読み取る。 */ readValue(): Promise<DataView> }, rx as BLECharacteristic & { /** 現在のGATT特性値を読み取る。 */ readValue(): Promise<DataView> });
+            if (generation !== this.generation) {
+                return;
+            }
+            this.wifiSetup = new BLEWifiSetup((data, signal) => this.control.configureWifi(data, signal));
             const dialog = this.wifiDialog = new RobotWifiDialog(
                 this.rpc,
                 () => {
@@ -802,7 +723,7 @@ export class DeviceConnection {
             const generation = ++this.generation;
             this.bytecodeReceipt = undefined;
             this.bytecodeProgress = undefined;
-            this.debugRequestId = 0;
+
             this.requestedRate = 0;
             this.control.bind(wifi);
             wifi.onLost = message => { if (this.generation === generation) this.close("error", message); };
@@ -894,24 +815,6 @@ export class DeviceConnection {
         }
     }
 
-    /**
-     * 現BLE接続だけで使えるRPC窓口を取得する。各Read/Writeを通常指令と同じ待ち列へ入れる。
-     * 取消はプロトコル処理の境界で行い、進行中のGATT操作は最大2.5秒の既存期限で終える。
-     */
-    private async openRpc(): Promise<RpcChannel> {
-        const generation = this.generation;
-        const check = () => {
-            if (generation !== this.generation || this.state.phase !== "connected" || this.state.transport !== "ble" || this.provisioning) {
-                throw new Error("RPCには現在のBLE接続が必要です");
-            }
-        };
-        check();
-        const channel = await this.control.openRpc(check);
-        const run = <T>(operation: () => Promise<T>) => this.control.runOperation(operation, check);
-        return { writeControl: data => run(() => channel.writeControl(data)),
-            readResult: () => run(() => channel.readResult()), readEvent: () => run(() => channel.readEvent()) };
-    }
-
     /** 停止値の購読。未取得・失効ではundefined、取得失敗ではerrorを渡す。図の保存には含めない。 */
     private subscribeDebugSnapshots(listener: (snapshot?: DebugSnapshot, error?: Error, event?: DebugEvent) => void): () => void {
         this.debugListeners.add(listener);
@@ -992,16 +895,7 @@ export class DeviceConnection {
                         throw new Error("デバッグ用の接続が切れました。");
                     }
                 };
-                const run = <T>(operation: () => Promise<T>) => this.control.runOperation(operation, checkTransport);
-                const channel = await this.control.openDebug(check);
-                // プログラム再送・通信オブジェクト再作成でも、同じ接続内の要求番号を再利用しない。
-                const nextRequestId = () => {
-                    if (this.debugRequestId === 65535) {
-                        throw new Error("デバッグ要求番号の上限です。再接続してください。");
-                    }
-                    return ++this.debugRequestId;
-                };
-                const client = new PythonDebugTransport(channel, run, check, nextRequestId, (snapshot, error, event) => {
+                const client = new PythonDebugTransport(this.control, check, (snapshot, error, event) => {
                     if (this.debugger === client && generation === this.generation) {
                         this.publishDebug(snapshot, error, event);
                     }

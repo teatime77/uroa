@@ -161,7 +161,7 @@ extend google.protobuf.MethodOptions {
     string api_name = 51402;
     string transport = 51403;
     string completion = 51404;
-    uint32 io_timeout_ms = 51405;
+
     bool synchronous = 51406;
     bool priority = 51407;
     string subscription = 51408;

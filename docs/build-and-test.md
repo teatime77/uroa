@@ -1,5 +1,62 @@
 # ビルドと回帰テスト
 
+## BLE接続時のINFO未送信・Read占有の修正（2026-11-30）
+
+ESP32の移動後、ユーザーの実機ログでBLE接続・認証・Status購読・MTU交渉まで進むことを確認した。一方、ブラウザーはINFO応答確認でタイムアウトし、ESP32にはStatusのReadだけが繰り返し記録され、指令Writeがなかった。
+
+[control-transport.ts](../diagram/ts/transport/control-transport.ts)のtickは、I/O完了を解放した直後に次のReadを開始していた。Readが取得周期以上かかると同じ窓口が毎回期限到達となり、Rpcが送信を開始できなくなる。I/O完了の周回は接続状態の更新後にRpcへ順番を渡し、処理したRead窓口はMapの末尾へ回すよう修正した。これにより送信と他のRead窓口の機会を確保する。タイムアウト値・通信形式・認証は変更していない。
+
+最終の型ビルドと33メソッド・20生成物の照合は成功した。Web公開ビルドも、Nodeヒープ1024MiB・GOMAXPROCS=2で成功した（Vite 30.47秒）。check:distはルートと5アプリ、ローカルJS／CSS参照、92 WebGPU資産を確認した。最初のnpm起動はホストのメモリー不足で失敗したため、Nodeを直接起動して確認を分けた。768MiB設定のViteはヒープ上限へ到達した。既存のgame import混在とBinaryen外部化の警告は継続する。ログはtmp/rpc-io-fairness-typecheck.logとtmp/rpc-io-fairness-web.log。修正後の実機再接続は未確認。テスト・模擬テストは作成・実行していない。今回の変更はブラウザー側だけで、ESP32の再ビルド・書き込みは行っていない。
+
+## 共通Protocol・transport・Rpcと既存機能の移行（2026-11-30）
+
+両側の対称な共通基盤を実装し、機器操作・通知、コード／PC／Snapshot／登録転送、Browser通知、Wi-Fi設定を接続した。ESP32のサービス・VM・カメラをlibへ移し、app/srcから通信実装を削除した。詳細な配置と現在行数は[完成形仕様](diagram/python/rpc-specification.md)、残る言語・VM拡張は[計画](diagram/python/rpc-implementation-plan.md)を参照する。
+
+```powershell
+node diagram/rpc/generate.mjs --check --esp32
+python -B diagram/python/generate-device-api.py --check
+$previousNodeOptions=$env:NODE_OPTIONS
+$previousGoMaxProcs=$env:GOMAXPROCS
+try {
+    $env:NODE_OPTIONS=($previousNodeOptions + ' --max-old-space-size=1024').Trim()
+    $env:GOMAXPROCS='2'
+    npm.cmd run verify
+}
+finally {
+    $env:NODE_OPTIONS=$previousNodeOptions
+    $env:GOMAXPROCS=$previousGoMaxProcs
+}
+```
+
+最終変更を含む型・Web公開ビルド・成果物の静的確認が成功した（Vite 25.07秒）。`check:dist`はルートと5アプリ、ローカルJS／CSS参照、92 WebGPU資産を確認した。gameのimport混在2件とBinaryenのNode組込み外部化の既存警告は継続する。生成物は33メソッド・20ファイルが一致し、VMの機器API生成3ファイルも移動後の場所で一致した。両リポジトリーの`git diff --check`と旧`lib/protocol-legacy`に変更がないことも確認した。ログは作業用の`tmp/rpc-web-final.log`。
+
+共有VMのWasmは移動後の`browser/build.py`で再ビルド成功し、`public/diagram/runtime/v1`の配布資産に差分はなかった。ESP32の最終ビルド結果と使用した一時メモリー設定は[ESP32の記録](../../esp32/docs/build-and-test.md)を参照する。
+
+テスト・模擬テストの作成／実行、ブラウザー操作、実BLE／Wi-Fi、Upload・実機確認は行っていない。共通Rpcの値・結果配送の実装と、後続のPython Future構文・VM値・Workerへの結果反映は区別する。以下の過去記録の旧配置・未実装表記は、それぞれの記録時点の状態である。
+
+## 対称なProtocolの単体コンパイル（2026-11-30）
+
+新しい`diagram/ts/protocol`とESP32の`lib/protocol`を実装し、次を確認した。
+
+```powershell
+node node_modules/typescript/bin/tsc --strict --target ES2022 --module ESNext --moduleResolution bundler --noEmit diagram/ts/protocol/protocol.ts
+node diagram/rpc/generate.mjs --check --esp32
+
+New-Item -ItemType Directory -Force tmp/protocol-core-build | Out-Null
+$protocolCompiler = 'C:\Users\hamad\.platformio\packages\toolchain-xtensa-esp32s3\bin\xtensa-esp32s3-elf-g++.exe'
+foreach ($protocolSource in @('uroa_protocol', 'protocol_codec_support', 'protocol_codec.generated')) {
+    & $protocolCompiler -std=gnu++11 -Os -Wall -Wextra -Werror -I ../esp32/lib/protocol/include -c "../esp32/lib/protocol/src/$protocolSource.cpp" -o "tmp/protocol-core-build/$protocolSource.o"
+    if ($LASTEXITCODE -ne 0) {
+        throw "Protocol compile failed: $protocolSource"
+    }
+}
+& $protocolCompiler -r -nostdlib tmp/protocol-core-build/uroa_protocol.o tmp/protocol-core-build/protocol_codec_support.o tmp/protocol-core-build/protocol_codec.generated.o -o tmp/protocol-core-build/protocol-core.o
+```
+
+Protocolとその依存だけのTypeScript型確認、ESP32-S3用ツールチェーンによる3ソースのオブジェクト生成と再配置可能オブジェクトへの結合に成功した。新しい7生成物を含む20生成物が一致し、旧13生成物と`lib/protocol-legacy`に変更がないことを差分で確認した。`git diff --check`も両リポジトリーで成功した。
+
+transport・RPC本体・機能側の移行は未実施。アプリ全体・Web公開ビルド・ファームウェアの最終ビルド、テストの作成・実行、ブラウザ・BLE／Wi-Fi・Upload・実機確認は行っていない。
+
 ## RPC共通基盤：Web公開ビルドの再確認完了（2026-11-29）
 
 前回メモリー不足で止まった、現在の作業ツリーのWeb公開ビルドを再実行した。開始前の空き仮想メモリーは約5.9GiBまで回復していた。ソース・ビルド構成は変更せず、前回と同じ一時設定で次を実行した。

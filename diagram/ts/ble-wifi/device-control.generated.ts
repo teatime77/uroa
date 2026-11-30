@@ -4,7 +4,7 @@
 
 import { RpcCode, RpcError, type RpcCallOptions } from "./rpc-client";
 
-import type { ControlConnection, ControlCallContext, ControlExchangePolicy } from "./control-connection";
+import type { ControlConnection, ControlCallContext } from "./control-connection";
 
 import { encodeCommandPacket } from "./device-rpc-codec.generated";
 
@@ -68,7 +68,7 @@ function commandResult(status: StatusPacket): void {
 
 /** 宣言から作った要求を現在の経路へ送る。取消・世代の最終検査後に共通exchangeがACKフックを実行する。 */
 async function invokeControl(transport: ControlConnection, packet: Omit<CommandPacket, "sequence">, signed: boolean,
-    policy: ControlExchangePolicy, context: ControlCallContext, options?: RpcCallOptions): Promise<void> {
+    context: ControlCallContext, options?: RpcCallOptions): Promise<void> {
     if (context.skip) {
         return;
     }
@@ -81,7 +81,7 @@ async function invokeControl(transport: ControlConnection, packet: Omit<CommandP
         const diagnostic = operation ? { operation, channel: packet.channel, value: packet.value, duration: packet.duration } : undefined;
         await transport.exchange(sequence => encodeCommandPacket({ ...packet, sequence,
             value: signed ? packet.value & 65535 : packet.value }),
-            commandResult, policy, context, options, diagnostic);
+            commandResult, context, options, diagnostic);
     }
     catch (error) {
         context.failed?.(error);
@@ -96,13 +96,13 @@ export function createControlCalls(transport: ControlConnection, hooks: ControlS
             const packet = { version: 1, reserved: 0, opcode: CommandOpcode.INFO, channel: 255, value: 0, duration: 0 };
             const signed = false;
             const context = hooks.Device?.({ name: "device.info", request: undefined }, options) ?? {};
-            return invokeControl(transport, packet, signed, rpcMethods["device.info"], context, options);
+            return invokeControl(transport, packet, signed, context, options);
         },
         "device.ping": async (options) => {
             const packet = { version: 1, reserved: 0, opcode: CommandOpcode.PING, channel: 255, value: 0, duration: 0 };
             const signed = false;
             const context = hooks.Device?.({ name: "device.ping", request: undefined }, options) ?? {};
-            return invokeControl(transport, packet, signed, rpcMethods["device.ping"], context, options);
+            return invokeControl(transport, packet, signed, context, options);
         },
         "servo.arm": async (request, options) => {
             let packet: Omit<CommandPacket, "sequence">;
@@ -119,43 +119,43 @@ export function createControlCalls(transport: ControlConnection, hooks: ControlS
                 throw new RpcError(RpcCode.InvalidArgument, "ArmRequest.modeが不正です。");
             }
             const context = hooks.Servo?.({ name: "servo.arm", request: request }, options) ?? {};
-            return invokeControl(transport, packet, signed, rpcMethods["servo.arm"], context, options);
+            return invokeControl(transport, packet, signed, context, options);
         },
         "servo.move": async (request, options) => {
             const packet = { version: 1, reserved: 0, opcode: CommandOpcode.MOVE, channel: request.channel, value: Math.round(request.angle * 100), duration: request.duration };
             const signed = false;
             const context = hooks.Servo?.({ name: "servo.move", request: request }, options) ?? {};
-            return invokeControl(transport, packet, signed, rpcMethods["servo.move"], context, options);
+            return invokeControl(transport, packet, signed, context, options);
         },
         "servo.speed": async (request, options) => {
             const packet = { version: 1, reserved: 0, opcode: CommandOpcode.SET_SPEED, channel: request.channel, value: Math.round(request.percent * 100), duration: 0 };
             const signed = true;
             const context = hooks.Servo?.({ name: "servo.speed", request: request }, options) ?? {};
-            return invokeControl(transport, packet, signed, rpcMethods["servo.speed"], context, options);
+            return invokeControl(transport, packet, signed, context, options);
         },
         "servo.disable": async (request, options) => {
             const packet = { version: 1, reserved: 0, opcode: CommandOpcode.DISABLE, channel: request.channel, value: 0, duration: 0 };
             const signed = false;
             const context = hooks.Servo?.({ name: "servo.disable", request: request }, options) ?? {};
-            return invokeControl(transport, packet, signed, rpcMethods["servo.disable"], context, options);
+            return invokeControl(transport, packet, signed, context, options);
         },
         "servo.stop": async (options) => {
             const packet = { version: 1, reserved: 0, opcode: CommandOpcode.STOP, channel: 255, value: 0, duration: 0 };
             const signed = false;
             const context = hooks.Servo?.({ name: "servo.stop", request: undefined }, options) ?? {};
-            return invokeControl(transport, packet, signed, rpcMethods["servo.stop"], context, options);
+            return invokeControl(transport, packet, signed, context, options);
         },
         "program.start": async (request, options) => {
             const packet = { version: 1, reserved: 0, opcode: CommandOpcode.VM_START, channel: 255, value: 0, duration: 0 };
             const signed = false;
             const context = hooks.Program?.({ name: "program.start", request: request }, options) ?? {};
-            return invokeControl(transport, packet, signed, rpcMethods["program.start"], context, options);
+            return invokeControl(transport, packet, signed, context, options);
         },
         "program.stop": async (options) => {
             const packet = { version: 1, reserved: 0, opcode: CommandOpcode.VM_STOP, channel: 255, value: 0, duration: 0 };
             const signed = false;
             const context = hooks.Program?.({ name: "program.stop", request: undefined }, options) ?? {};
-            return invokeControl(transport, packet, signed, rpcMethods["program.stop"], context, options);
+            return invokeControl(transport, packet, signed, context, options);
         },
     };
 }
@@ -167,7 +167,7 @@ export function createInternalControlCalls(transport: ControlConnection): Intern
             const packet = { version: 1, reserved: 0, opcode: CommandOpcode.STREAM, channel: 255, value: request.rate, duration: 0 };
             const signed = false;
             const context: ControlCallContext = {};
-            return invokeControl(transport, packet, signed, rpcMethods["control.stream"], context, options);
+            return invokeControl(transport, packet, signed, context, options);
         },
     };
 }

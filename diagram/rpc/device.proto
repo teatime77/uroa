@@ -37,7 +37,7 @@ import "transport.proto";
 // 応答喪失は未実行を保証しない。自動再送・再接続後の自動再実行は行わない。
 // AbortSignal/isCurrentはローカル呼出しコンテキスト。取消は既存処理の境界で検査し、動作の巻戻しはしない。
 // 同時呼出しは最大max_pending件。STOP/切断は制限を迂回し、通信では進行中の1操作後にSTOPを優先する。
-// io_timeout_msは1通信操作の期限。長い転送・検索全体へ同じ期限を掛けず、既存の受信/最終確認期限を使う。
+// RPCの期限はprotocol.protoの結果待ち・転送無進捗へ統一する。接続や検索の状態管理とは分ける。
 // 購読の解除は同期関数。最後のセンサー利用者だけが共有STREAMを停止する。
 // API指紋は生成物の整合に使う。既存INFOへ指紋交換を追加せず、相手機能は既存窓口・版検査で確認する。
 option (uroa.api_version) = 1;
@@ -272,8 +272,8 @@ service Device {
         option (uroa.api_name) = "device.register";
         option (uroa.transport) = "both";
         option (uroa.completion) = "write";
-        option (uroa.io_timeout_ms) = 2500;
-        option (uroa.io_timeout_ms) = 2500;
+
+
     }
     rpc Info(Empty) returns (Empty) {
         option (uroa.method_id) = 2;
@@ -284,7 +284,7 @@ service Device {
         } };
         option (uroa.transport) = "both";
         option (uroa.completion) = "ack";
-        option (uroa.io_timeout_ms) = 2500;
+
     }
     rpc Ping(Empty) returns (Empty) {
         option (uroa.method_id) = 3;
@@ -295,7 +295,7 @@ service Device {
         } };
         option (uroa.transport) = "both";
         option (uroa.completion) = "ack";
-        option (uroa.io_timeout_ms) = 2500;
+
     }
     rpc Watch(Empty) returns (stream ConnectionState) {
         option (uroa.method_id) = 4;
@@ -322,7 +322,7 @@ service Servo {
         };
         option (uroa.transport) = "both";
         option (uroa.completion) = "ack";
-        option (uroa.io_timeout_ms) = 2500;
+
     }
     rpc Move(MoveRequest) returns (Empty) {
         option (uroa.method_id) = 2;
@@ -333,7 +333,7 @@ service Servo {
         } };
         option (uroa.transport) = "both";
         option (uroa.completion) = "ack";
-        option (uroa.io_timeout_ms) = 2500;
+
     }
     rpc Speed(SpeedRequest) returns (Empty) {
         option (uroa.method_id) = 3;
@@ -344,7 +344,7 @@ service Servo {
         } };
         option (uroa.transport) = "both";
         option (uroa.completion) = "ack";
-        option (uroa.io_timeout_ms) = 2500;
+
     }
     rpc Disable(Channel) returns (Empty) {
         option (uroa.method_id) = 4;
@@ -355,7 +355,7 @@ service Servo {
         } };
         option (uroa.transport) = "both";
         option (uroa.completion) = "ack";
-        option (uroa.io_timeout_ms) = 2500;
+
     }
     rpc Stop(Empty) returns (Empty) {
         option (uroa.method_id) = 5;
@@ -366,7 +366,7 @@ service Servo {
         } };
         option (uroa.transport) = "both";
         option (uroa.completion) = "ack";
-        option (uroa.io_timeout_ms) = 2500;
+
         option (uroa.priority) = true;
     }
 }
@@ -377,7 +377,7 @@ service Program {
         option (uroa.api_name) = "program.upload";
         option (uroa.transport) = "both";
         option (uroa.completion) = "verified-or-started";
-        option (uroa.io_timeout_ms) = 2500;
+
     }
     rpc Start(ProgramRequest) returns (Empty) {
         option (uroa.method_id) = 2;
@@ -388,7 +388,7 @@ service Program {
         } };
         option (uroa.transport) = "both";
         option (uroa.completion) = "initialized";
-        option (uroa.io_timeout_ms) = 2500;
+
     }
     rpc Stop(Empty) returns (Empty) {
         option (uroa.method_id) = 3;
@@ -399,7 +399,7 @@ service Program {
         } };
         option (uroa.transport) = "both";
         option (uroa.completion) = "ack";
-        option (uroa.io_timeout_ms) = 2500;
+
         option (uroa.priority) = true;
     }
 }
@@ -410,21 +410,21 @@ service Debug {
         option (uroa.api_name) = "debug.breakpoints";
         option (uroa.transport) = "both";
         option (uroa.completion) = "verified";
-        option (uroa.io_timeout_ms) = 2500;
+
     }
     rpc Observe(ProgramRequest) returns (Empty) {
         option (uroa.method_id) = 2;
         option (uroa.api_name) = "debug.observe";
         option (uroa.transport) = "both";
         option (uroa.completion) = "observing";
-        option (uroa.io_timeout_ms) = 2500;
+
     }
     rpc Execute(ExecuteRequest) returns (Empty) {
         option (uroa.method_id) = 3;
         option (uroa.api_name) = "debug.execute";
         option (uroa.transport) = "both";
         option (uroa.completion) = "ack";
-        option (uroa.io_timeout_ms) = 2500;
+
     }
     rpc Watch(Empty) returns (stream DebugUpdate) {
         option (uroa.method_id) = 4;
@@ -454,28 +454,28 @@ service Wifi {
         option (uroa.api_name) = "wifi.info";
         option (uroa.transport) = "ble";
         option (uroa.completion) = "reply";
-        option (uroa.io_timeout_ms) = 2500;
+
     }
     rpc Scan(Empty) returns (WifiNetworks) {
         option (uroa.method_id) = 4;
         option (uroa.api_name) = "wifi.scan";
         option (uroa.transport) = "ble";
         option (uroa.completion) = "scan-complete";
-        option (uroa.io_timeout_ms) = 2500;
+
     }
     rpc Configure(WifiConfigureRequest) returns (WifiInfo) {
         option (uroa.method_id) = 5;
         option (uroa.api_name) = "wifi.configure";
         option (uroa.transport) = "ble";
         option (uroa.completion) = "configured";
-        option (uroa.io_timeout_ms) = 2500;
+
     }
     rpc Forget(Empty) returns (WifiInfo) {
         option (uroa.method_id) = 6;
         option (uroa.api_name) = "wifi.forget";
         option (uroa.transport) = "ble";
         option (uroa.completion) = "reply";
-        option (uroa.io_timeout_ms) = 2500;
+
     }
     rpc Connect(Endpoint) returns (Empty) {
         option (uroa.method_id) = 7;
@@ -491,7 +491,7 @@ service Camera {
         option (uroa.api_name) = "camera.capture";
         option (uroa.transport) = "wifi";
         option (uroa.completion) = "jpeg";
-        option (uroa.io_timeout_ms) = 4000;
+
     }
 }
 service Remote {
@@ -499,9 +499,9 @@ service Remote {
     rpc Open(Nonce) returns (RemoteClient) {
         option (uroa.method_id) = 1;
         option (uroa.api_name) = "remote.open";
-        option (uroa.transport) = "ble";
+        option (uroa.transport) = "both";
         option (uroa.completion) = "channel";
-        option (uroa.io_timeout_ms) = 2500;
+
     }
 }
 service RemoteSession {
@@ -510,30 +510,30 @@ service RemoteSession {
     rpc Configure(RegistryRequest) returns (Empty) {
         option (uroa.method_id) = 1;
         option (uroa.api_name) = "registry.configure";
-        option (uroa.transport) = "ble";
+        option (uroa.transport) = "both";
         option (uroa.completion) = "registered";
-        option (uroa.io_timeout_ms) = 2500;
+
     }
     rpc Read(Empty) returns (RemoteRequest) {
         option (uroa.method_id) = 2;
         option (uroa.api_name) = "request.read";
-        option (uroa.transport) = "ble";
+        option (uroa.transport) = "both";
         option (uroa.completion) = "head";
-        option (uroa.io_timeout_ms) = 2500;
+
     }
     rpc Acknowledge(RequestId) returns (Empty) {
         option (uroa.method_id) = 3;
         option (uroa.api_name) = "request.acknowledge";
-        option (uroa.transport) = "ble";
+        option (uroa.transport) = "both";
         option (uroa.completion) = "worker-accepted";
-        option (uroa.io_timeout_ms) = 2500;
+
     }
     rpc End(Empty) returns (Empty) {
         option (uroa.method_id) = 4;
         option (uroa.api_name) = "registry.end";
-        option (uroa.transport) = "ble";
+        option (uroa.transport) = "both";
         option (uroa.completion) = "unregistered";
-        option (uroa.io_timeout_ms) = 2500;
+
     }
 }
 service Sensors {
@@ -562,6 +562,6 @@ service Control {
         } };
         option (uroa.transport) = "both";
         option (uroa.completion) = "ack";
-        option (uroa.io_timeout_ms) = 2500;
+
     }
 }

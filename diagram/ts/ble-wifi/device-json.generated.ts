@@ -1,9 +1,5 @@
 /** transport.protoから自動生成。手動編集しない。 */
 
-import type { BytecodeChannel } from "./bytecode-transfer";
-
-import type { DebugChannel } from "./debug-protocol";
-
 export interface JsonEndpointFields {
     id: string;
     name: string;
@@ -313,6 +309,47 @@ export const transportRoutes = {
         "client_method": "readData",
         "server_method": "controlValueHTTP"
     },
+    "RpcControl": {
+        "name": "RpcControl",
+        "op": "rpc-control",
+        "min_bytes": 8,
+        "max_bytes": 1024,
+        "path": "/rpc-control",
+        "verb": "POST",
+        "callback": "rpc",
+        "authenticated": true,
+        "server_method": "controlHTTP"
+    },
+    "RpcResult": {
+        "name": "RpcResult",
+        "op": "",
+        "min_bytes": 20,
+        "max_bytes": 20,
+        "path": "/rpc-result",
+        "verb": "GET",
+        "authenticated": true,
+        "server_method": "controlValueHTTP"
+    },
+    "RpcEvent": {
+        "name": "RpcEvent",
+        "op": "",
+        "min_bytes": 20,
+        "max_bytes": 20,
+        "path": "/rpc-event",
+        "verb": "GET",
+        "authenticated": true,
+        "server_method": "controlValueHTTP"
+    },
+    "RpcData": {
+        "name": "RpcData",
+        "op": "",
+        "min_bytes": 0,
+        "max_bytes": 1024,
+        "path": "/rpc-data",
+        "verb": "GET",
+        "authenticated": true,
+        "server_method": "controlValueHTTP"
+    },
     "Events": {
         "name": "Events",
         "op": "",
@@ -349,50 +386,4 @@ export const transportRoutes = {
 
 export type TransportResource = typeof transportRoutes[keyof typeof transportRoutes];
 
-export const signedReadPaths: readonly string[] = ["/bytecode-result","/debug-result","/debug-event","/debug-data","/events"];
-
-/** 接続世代のcheckと既存の署名付きI/Oへ生成した窓口を接続する。 */
-export function createBytecodeChannel(check: () => void, write: (route: TransportResource, bytes: Uint8Array) => Promise<void>,
-    read: (route: TransportResource) => Promise<DataView>): BytecodeChannel {
-    return {
-        packetLength: 1024,
-        write: async bytes => {
-            check();
-            if (bytes.byteLength < 10 || bytes.byteLength > 1024) {
-                throw new Error("送信サイズが窓口の範囲外です。");
-            }
-            await write(transportRoutes.Bytecode, bytes);
-        },
-        readResult: () => {
-            check();
-            return read(transportRoutes.BytecodeResult);
-        },
-    };
-}
-
-/** 接続世代のcheckと既存の署名付きI/Oへ生成した窓口を接続する。 */
-export function createDebugChannel(check: () => void, write: (route: TransportResource, bytes: Uint8Array) => Promise<void>,
-    read: (route: TransportResource) => Promise<DataView>): DebugChannel {
-    return {
-
-        writeControl: async bytes => {
-            check();
-            if (bytes.byteLength < 8 || bytes.byteLength > 20) {
-                throw new Error("送信サイズが窓口の範囲外です。");
-            }
-            await write(transportRoutes.DebugControl, bytes);
-        },
-        readResult: () => {
-            check();
-            return read(transportRoutes.DebugResult);
-        },
-        readEvent: () => {
-            check();
-            return read(transportRoutes.DebugEvent);
-        },
-        readData: () => {
-            check();
-            return read(transportRoutes.DebugData);
-        },
-    };
-}
+export const signedReadPaths: readonly string[] = ["/bytecode-result","/debug-result","/debug-event","/debug-data","/rpc-result","/rpc-event","/rpc-data","/events"];

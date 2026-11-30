@@ -1,18 +1,16 @@
 # diagramとESP32の連携
 
-更新日: 2026-11-28（日本時間）。ブラウザー側はuroa、ESP32側は別リポジトリーの`D:\usr\prj\esp32`で管理する。現行ファームウェアは`app/diagram-control/`。
+更新日: 2026-11-30（日本時間）。ブラウザー側はuroa、ESP32側は別リポジトリーの`D:\usr\prj\esp32`で管理する。現行ファームウェアは`app/diagram-control/`。
 
 ## Pythonプログラム・VM・デバッグのBLE／Wi-Fi通信
 
-PythonBlockのStartは現在の通信経路で一括転送し、ESP32の検証後開始と状態確認を行う。フレーム・Result照合・認証・取消・保持と実行の境界は[bytecode-transfer.ts](../../diagram/ts/ble-wifi/bytecode-transfer.ts)、開始・停止との連携は[python-block.ts](../../diagram/ts/python/python-block.ts)と[main.cpp](../../../esp32/app/diagram-control/src/main.cpp)を正本とする。
+Protocol・transport・Rpcと既存機能の接続を実装した。形式・経路・ACKの対応は[protocol.proto](../../diagram/rpc/protocol.proto)と参照先から生成し、共通[Rpc](../../diagram/ts/rpc/rpc.ts)が要求・分割・期限を管理する。[ControlConnection](../../diagram/ts/ble-wifi/control-connection.ts)はPromiseとUIへ結果を返す。
 
-教材の通信簡略化で追加CRCとデバッグの自動再送を削除したため、変更した通信はブラウザとファームウェアを一緒に更新する。現行版は[wire.proto](../../diagram/rpc/wire.proto)、実装・確認済みの範囲と残作業は[段階別計画](python/rpc-implementation-plan.md)を参照する。
+ESP32側の機器・VMへの接続は[services](../../../esp32/lib/services/README.md)、共有VMは[lib/vm](../../../esp32/lib/vm/README.md)へ移した。app/srcは起動と機器名の生成のみ。コードとPCは完成バンドルで採用し、Snapshotは共通uint8列の選択Readで取得する。開始受付・Worker受付・実行完了を区別する。
 
-ブレークポイント一覧・実行進捗／停止Event・Snapshot取得の両経路の通信APIは[debug-protocol.ts](../../diagram/ts/ble-wifi/debug-protocol.ts)、呼出し例は[device-connection.tsのsendBreakpoints()](../../diagram/ts/ble-wifi/device-connection.ts)、受信元の識別・配送は[ControlTransport](../../../esp32/app/diagram-control/include/control_transport.h)を参照する。実機での送受信はビルドとは別に確認する。
+Remote version 4の窓口はBLE／Wi-Fiで同じ共通基盤を使う。現行VMの通知はNone戻り値・0〜1個のint引数。Python Future構文・VM値・Worker結果反映と配列引数の言語接続は後続段階であり、共通層の型・結果配送の実装とは分ける。Plotly.js・Three.jsはRPC完了後に扱う。
 
-ESP32 VMからブラウザVMを呼び出すRPCは、[段階別実装計画](python/rpc-implementation-plan.md)を参照する。第3段階まで実装し、戻り値なし・整数0〜1引数のBLE通知と、PythonBlockの2ソース開始・停止を接続した。図にブラウザ用・ESP32用を各1個置き、Openで`rpc-notify-browser.py`・`rpc-notify-esp32.py`を読み、ESP32側からStartする。両側の対応版が必要で、Future更新・配列・Wi-Fi配送は後続段階。通信の正本は[rpc-protocol.ts](../../diagram/ts/ble-wifi/rpc-protocol.ts)、ブラウザ・実通信・実機の動作確認は未実施。Plotly.js・Three.js連携はRPC完了後の別作業とする。
-
-4-Bの通信簡略化で、RPC登録の動的指紋を削除し通信version 3へ更新した。ブラウザとファームウェアを一緒に更新し、Pythonコードを再ビルド・送信する。公開メソッドの型検査は維持し、登録と開始の所有で両コードを対応付ける。詳細と確認範囲は段階別実装計画・検証記録を参照する。
+ブラウザーとファームウェアを一緒に更新する。追加CRC・自動再送・動的指紋は使わない。詳細・残作業は[計画](python/rpc-implementation-plan.md)、確認したビルドと未確認範囲は[記録](../build-and-test.md)を参照する。
 
 ## 現行の参照先
 
@@ -81,7 +79,7 @@ pio run --project-dir app/diagram-control -e supermini_esp32s3
 
 呼出しAPIは[device.proto](../../diagram/rpc/device.proto)を正本とし、[生成器](../../diagram/rpc/generate.mjs)から型・操作表・固定長配置を生成する。[device-connection.ts](../../diagram/ts/ble-wifi/device-connection.ts)が各既存処理へ接続する。生成・照合コマンドと検証範囲は[build-and-test.md](../build-and-test.md)を参照する。
 
-ブラウザー側の通常指令・ACK・通知検証は[control-connection.ts](../../diagram/ts/ble-wifi/control-connection.ts)、GATT配送は[ble-control-transport.ts](../../diagram/ts/ble-wifi/ble-control-transport.ts)、Wi-Fi配送は[robot-wifi.ts](../../diagram/ts/ble-wifi/robot-wifi.ts)を参照する。ESP32側の共通窓口は[control_transport.h](../../../esp32/app/diagram-control/include/control_transport.h)。担当範囲と通信契約は各ソースの仕様コメントを正本とする。
+ブラウザー側の通常指令・ACK・通知検証は[control-connection.ts](../../diagram/ts/ble-wifi/control-connection.ts)、GATT配送は[ble-control-transport.ts](../../diagram/ts/ble-wifi/ble-control-transport.ts)、Wi-Fi配送は[robot-wifi.ts](../../diagram/ts/ble-wifi/robot-wifi.ts)を参照する。ESP32側の共通窓口は[control_transport.h](../../../esp32/lib/transport/include/uroa_transport.h)。担当範囲と通信契約は各ソースの仕様コメントを正本とする。
 
 ## 送受信のタイミング
 

@@ -2,29 +2,10 @@
  * transportとrpcが共有する、通信方式に依存しない公開型の宣言。
  * Protocolは符号化・復号、ControlTransportはI/O、Rpcは要求管理を担当する。
  * Code・byte列・メソッド参照をここで一度だけ定義し、rpc側は再公開する。
- * 型付きmessageと配置は今後diagram/rpcから生成する。現在は宣言だけで実装はない。
+ * 型付きmessage・番号・配置はdiagram/rpc/protocol.protoと参照先から生成する。
  */
 /** Promiseの失敗とFutureのerrorへ対応付ける共通分類。既存の機器結果番号とは別に扱う。 */
-export declare enum RpcCode {
-    /** 成功。 */
-    Ok = 0,
-    /** Stopまたは利用者による取消。 */
-    Cancelled = 1,
-    /** 結果待ちまたは転送無進捗の期限切れ。 */
-    DeadlineExceeded = 2,
-    /** 接続または実行先が利用不能。 */
-    Unavailable = 3,
-    /** 未対応の操作または公開メソッド。 */
-    Unsupported = 4,
-    /** 引数の型・長さ・範囲が不正。 */
-    InvalidArgument = 5,
-    /** 要求数・待ち列・保持容量の上限。 */
-    Busy = 6,
-    /** 機器の拒否またはブラウザVMの実行失敗。 */
-    Device = 7,
-    /** その他の内部失敗。 */
-    Internal = 8,
-}
+export { RpcCode } from "./protocol-constants.generated";
 
 /** 借用するuint8列。dataの容量のうちlengthバイトだけが有効。全体コピーはしない。 */
 export interface RpcByteView {
@@ -52,6 +33,8 @@ export interface RpcMethod {
     readonly object: number;
     /** trueなら受付ACK後も実行結果を待つ。 */
     readonly expectsResult: boolean;
+    /** selfを含めない明示引数の個数。動的Remoteの生成署名から設定する。 */
+    readonly argumentCount?: number;
 }
 
 /** 呼出し元が準備する書込み先。Protocolは全体の領域確保を行わない。 */
@@ -88,4 +71,6 @@ export interface ProtocolChannel {
     socketOperation: string;
     /** Readで取得する場合の間隔。単位はms。期限とは別の配送間隔。 */
     pollMs: number;
+    /** HTTPイベントで途中値を最新1件へ集約できるか。ACKは集約しない。 */
+    latest: boolean;
 }

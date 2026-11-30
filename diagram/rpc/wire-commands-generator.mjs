@@ -76,6 +76,7 @@ export function generateWireCommands(root, layouts, defaults, modes, values, upl
         cpp.push(`#include "${definition.owner_include}"`, "namespace uroa {", "    namespace wire {",
             "        /**", `         * @copydoc ${service.name}Server::dispatch`, "         */",
             `        void ${service.name}Server::dispatch(const uint8_t *data, size_t length, ${definition.owner} &owner) {`,
+            `            if (data == nullptr || length < ${definition.header}Layout::ByteLength) {`, "                return;", "            }",
             `            const auto header = read${definition.header}(data);`, "            if (!owner.begin(header)) {", "                return;", "            }",
             `            if (header.version != ${definition.header}Layout::versionDefault) {`, `                owner.reply(${resultCode}::Format);`, "                return;", "            }",
             "            switch (header.op) {", ...cases.map(line => `    ${line}`), "                default:", `                    owner.reply(${resultCode}::Format);`,

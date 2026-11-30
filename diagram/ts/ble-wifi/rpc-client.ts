@@ -1,12 +1,9 @@
 /**
- * 既存の通信処理を名前付き・型付きのRPC APIへ接続するローカル窓口。
- * device.protoが契約、device-rpc.generated.tsが型と操作表、device-connection.tsが配送先を担当する。
- * ローカルID・同時数・経路・引数を検査する。新しいパケット・待ち列・自動再送は導入しない。
- * 期限は既存アダプターの各通信操作へ適用する。取消は動作の巻戻しを意味しない。
- * 要求本体・資格情報・呼出し履歴は保存しない。
- * BLE/Wi-Fiの認証、ACK、期限、直列化、通信形式は既存のアダプターが担当する。
+ * 生成した名前付きAPIをUIの機能へ束縛するローカルの窓口。
+ * device.protoの引数と利用経路を入口で検査する。要求ID・待ち件数・期限は共通Rpcだけが管理する。
+ * カメラや機器選択など通信基盤以外の機能も同じ呼出し形で扱う。
  */
-import { rpcMaxPending, rpcMessages, rpcMethods } from "./device-rpc.generated";
+import { rpcMessages, rpcMethods } from "./device-rpc.generated";
 
 /** 通信へ含めない取消と操作世代。isCurrentは送信待ち中にも既存アダプターが照合する。 */
 export interface RpcCallOptions {
@@ -154,10 +151,6 @@ type RpcMethods<Methods> = {
 
 /** 操作と継続購読を同じ名前付きAPIから利用する。購読の解除方法は登録先が返す。 */
 export class RpcClient<Calls extends RpcMethods<Calls>, Subscriptions extends RpcMethods<Subscriptions> = Record<never, never>> {
-    /** クライアント内で再利用しないローカルの呼出し番号。 */
-    private nextId = 0;
-    /** 未完了Promiseの数。新しい待ち列や要求本体の履歴は持たない。 */
-    private pending = 0;
     /** 接続所有者が束縛した操作と、同期的に解除関数を返す購読を保持する。 */
     constructor(private readonly calls: Calls, private readonly subscriptions: Subscriptions,
         /** 所有者が現在有効な通信経路だけを返す。 */
@@ -188,10 +181,6 @@ export class RpcClient<Calls extends RpcMethods<Calls>, Subscriptions extends Rp
                     throw new RpcError(RpcCode.Unsupported, "現在の通信経路では利用できません。");
                 }
             }
-            if (this.pending >= rpcMaxPending && !policy.priority || this.nextId === 0xFFFFFFFF) {
-                throw new RpcError(RpcCode.Busy, "RPCの呼出し上限です。");
-            }
-            this.nextId++;
             if (policy.hasRequest) {
                 validateRequest(policy.request, args[0]);
             }
@@ -201,14 +190,11 @@ export class RpcClient<Calls extends RpcMethods<Calls>, Subscriptions extends Rp
             if (!(result instanceof Promise)) {
                 return result;
             }
-            this.pending++;
             return result.then(value => {
                 options?.signal?.throwIfAborted();
                 return value;
             }).catch(error => {
                 throw failure(error);
-            }).finally(() => {
-                this.pending--;
             }) as ReturnType<Calls[Name]>;
         }
         catch (error) {

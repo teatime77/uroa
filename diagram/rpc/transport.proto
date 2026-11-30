@@ -189,6 +189,18 @@ service Http {
     rpc DebugData(RawBytes) returns (RawBytes) {
         option (uroa.route) = { path: "/debug-data" verb: "GET" authenticated: true min_bytes: 1 max_bytes: 20 storage: "debugData_" channel: "Debug" client_method: "readData" server_method: "controlValueHTTP" };
     }
+    rpc RpcControl(RawBytes) returns (RawBytes) {
+        option (uroa.route) = { path: "/rpc-control" verb: "POST" op: "rpc-control" callback: "rpc" authenticated: true min_bytes: 8 max_bytes: 1024 server_method: "controlHTTP" };
+    }
+    rpc RpcResult(RawBytes) returns (RawBytes) {
+        option (uroa.route) = { path: "/rpc-result" verb: "GET" authenticated: true min_bytes: 20 max_bytes: 20 server_method: "controlValueHTTP" };
+    }
+    rpc RpcEvent(RawBytes) returns (RawBytes) {
+        option (uroa.route) = { path: "/rpc-event" verb: "GET" authenticated: true min_bytes: 20 max_bytes: 20 server_method: "controlValueHTTP" };
+    }
+    rpc RpcData(RawBytes) returns (RawBytes) {
+        option (uroa.route) = { path: "/rpc-data" verb: "GET" authenticated: true min_bytes: 0 max_bytes: 1024 server_method: "controlValueHTTP" };
+    }
     rpc Events(RawBytes) returns (RawBytes) {
         option (uroa.route) = { path: "/events" verb: "GET" authenticated: true server_method: "eventsHTTP" };
     }

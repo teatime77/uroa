@@ -292,7 +292,7 @@ export async function analyzeRemoteSources(browserSource: string | Module, esp32
  * 対応する2解析から、未実行のバイトコード・各PC情報・登録情報を生成する。
  * 呼出し例：const analysis = await analyzeRemoteSources(browserSource, esp32Source);
  * const build = await createRemoteProgramBuild(analysis);
- * ブラウザ側だけの起動はBrowserRemoteRuntime、一組の開始はPythonBlock/RemoteBleSessionが担当する。
+ * ブラウザ側だけの起動はBrowserRemoteRuntime、一組の開始はPythonBlock/RemoteSessionが担当する。
  * version 7/8と基本機器APIの固定ABIを使い、動的指紋を追加しない。登録と両コードを1組として開始する。
  */
 export async function createRemoteProgramBuild(analysis: RemoteProgramAnalysis, signal?: AbortSignal): Promise<RemoteProgramBuild> {

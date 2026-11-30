@@ -517,7 +517,7 @@ message ProvisionBody { ProvisionFrame header = 1; bytes json_utf8 = 2 [(uroa.ma
 // 既存の専用窓口の接続。通常指令のuroa.device.Debugとは別の内部サービス。
 service Debug {
     option (uroa.wire_service) = { header: "DebugHeader" operations: "DebugOperation"
-        owner: "BytecodeDebugger" owner_include: "bytecode_debugger.h" };
+        owner: "DebugService" owner_include: "debug_service.h" };
     rpc Query(DebugHeader) returns (DebugResult) {
         option (uroa.wire_call) = { operations: "Query" };
     }
@@ -529,11 +529,5 @@ service Debug {
     }
     rpc Execute(DebugExecute) returns (DebugResult) {
         option (uroa.wire_call) = { operations: ["Continue", "Over", "In", "Out"] program: true };
-    }
-    rpc Breakpoints(DebugFrame) returns (DebugResult) {
-        option (uroa.wire_call) = { upload: "Breakpoints" program: true };
-    }
-    rpc Points(DebugFrame) returns (DebugResult) {
-        option (uroa.wire_call) = { upload: "Points" program: true };
     }
 }

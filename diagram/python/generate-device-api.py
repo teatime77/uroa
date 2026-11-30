@@ -415,7 +415,7 @@ def main() -> int:
     --inputは入力.pyi、--outputはJSON、--cpp-headerと--cpp-sourceは
     C++成果物の出力先を指定する。既定の入力はこのスクリプトと同じ
     ディレクトリーのdevice.pyi、JSONはuroa/public/diagram/device/
-    device-api.json、C++は隣接するesp32リポジトリーのapp/diagram-control/
+    device-api.json、C++は隣接するesp32リポジトリーのlib/vm/
     include/device_api.generated.hとsrc/device_api.generated.cppとする。
     既定パスは作業ディレクトリーに依存しない。指定した相対パスは作業
     ディレクトリーを基準とする。
@@ -440,10 +440,10 @@ def main() -> int:
                            default=PROJECT_DIRECTORY / "public/diagram/device/device-api.json",
                            help="出力JSON（既定: uroa/public/diagram/device/device-api.json）")
     arguments.add_argument("--cpp-header", type=Path,
-                           default=PROJECT_DIRECTORY.parent / "esp32/app/diagram-control/include/device_api.generated.h",
+                           default=PROJECT_DIRECTORY.parent / "esp32/lib/vm/include/device_api.generated.h",
                            help="出力C++ヘッダー")
     arguments.add_argument("--cpp-source", type=Path,
-                           default=PROJECT_DIRECTORY.parent / "esp32/app/diagram-control/src/device_api.generated.cpp",
+                           default=PROJECT_DIRECTORY.parent / "esp32/lib/vm/src/device_api.generated.cpp",
                            help="出力C++実装（ヘッダー名はdevice_api.generated.h）")
     arguments.add_argument("--json-only", action="store_true", help="従来通りJSONだけを生成する")
     arguments.add_argument("--check", action="store_true", help="出力せず、生成対象の全成果物との完全一致を確認する")

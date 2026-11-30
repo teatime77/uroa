@@ -5,11 +5,8 @@
  */
 import * as jsonwire from "./device-json.generated";
 import * as wire from "./device-wire.generated";
-import { forWireChunks } from "./wire-transfer";
-import type { ControlPacketKind, ControlTransport } from "./control-connection";
-import { DeviceInfoMaxLength } from "./device-telemetry";
-import { bytecodeTransfer, type BytecodeChannel } from "./bytecode-transfer";
-import type { DebugChannel } from "./debug-protocol";
+import type { ControlPacketKind } from "./control-connection";
+
 
 /** Wi-Fi transport and authenticated BLE provisioning. No live credentials are serialized. */
 export interface RobotEndpoint {
@@ -30,10 +27,6 @@ export interface ProvisionInfo extends RobotEndpoint { /** 設定窓口から取
  * Wi-Fi検索で得たSSID・受信強度・パスワードの要否。
  */
 export interface WifiNetwork { /** アクセスポイントのネットワーク名。 */ ssid: string; /** アクセスポイントの受信強度（dBm）。 */ rssi: number; /** パスワードなしで接続するアクセスポイントか。 */ open: boolean; }
-/**
- * BLEのWi-Fi設定に必要なReadとresponse付きWriteの最小型。
- */
-export interface ConfigCharacteristic { /** 現在のGATT特性値を読み取る。 */ readValue(): Promise<DataView>; /** GATTの受付応答を待ってバイト列を書き込む。 */ writeValueWithResponse(value: Uint8Array): Promise<void>; }
 const /** 要求文字列と署名対象をUTF-8へ変換する共通エンコーダー。 */ encoder = new TextEncoder(), /** BLE設定応答のUTF-8 JSONを読む共通デコーダー。 */ decoder = new TextDecoder();
 /**
  * 成功したSSIDの一覧だけを保存するlocalStorageのキー。
@@ -73,8 +66,10 @@ export function packetHex(data: Uint8Array): string { return [...data].map(b => 
  * @param value 検証または反映する値。
  */
 function decodeHex(value: unknown): Uint8Array<ArrayBuffer> {
-    if (typeof value !== "string" || !/^(?:[0-9a-f]{2})+$/.test(value)) throw new Error("機器の応答形式が正しくありません。");
-    return Uint8Array.from(value.match(/../g)!, x => parseInt(x, 16));
+    if (typeof value !== "string" || !/^(?:[0-9a-f]{2})*$/.test(value)) {
+        throw new Error("機器の応答形式が正しくありません。");
+    }
+    return Uint8Array.from(value.match(/../g) ?? [], x => parseInt(x, 16));
 }
 /**
  * mDNS名またはプライベートIPv4アドレスとして接続可能な形式かを検査する。
@@ -145,43 +140,25 @@ async function deadline<T>(promise: Promise<T>, signal: AbortSignal, ms = 15000)
  * ESP32のuroa_ble.cppが接続時に認証を開始し、設定窓口で暗号化・MITM認証を検査する。
  * Not pairedは操作案内へ変換する。資格情報や設定要求をログへ出さず、自動再送しない。
  */
+type ProvisionReply = ProvisionInfo & { pages?: number; networks?: WifiNetwork[] };
+
 export class BLEWifiSetup {
     /**
      * 通信要求を直列化する待ち列の末尾Promise。
      */
-    private tail: Promise<unknown> = Promise.resolve();
     /**
      * この型の状態と依存先を初期化する。
      */
-    constructor(/** Wi-Fi設定の分割要求を書き込むGATT特性。 */ private tx: ConfigCharacteristic, /** Wi-Fi設定の処理結果を読み取るGATT特性。 */ private rx: ConfigCharacteristic) {}
+    constructor(private readonly call: (data: object, signal: AbortSignal) => Promise<ProvisionReply>) {
+    }
     /**
-     * 設定JSONをBLEへ分割送信し、期限付きで処理結果を読む。送信バッファーは使用後に消去する。
+     * 設定JSONを共通Rpcの呼出しへ渡す。分割と期限はここで管理しない。
      *
      * @param data 初期属性または処理対象のデータ。
      * @param signal 処理を取り消すシグナル。
      */
     request(data: object, signal: AbortSignal): Promise<ProvisionInfo & { /** Wi-Fi検索結果の一覧が持つページ数。 */ pages?: number; /** 一ページ分または検索全体のアクセスポイント一覧。 */ networks?: WifiNetwork[] }> {
-        const task = this.tail.catch(() => {}).then(async () => {
-            let bytes = encoder.encode(JSON.stringify(data));
-            if (bytes.length > 380) throw new Error("Wi-Fi設定が長すぎます。");
-            try {
-                await deadline(this.tx.writeValueWithResponse(wire.encodeProvisionFrame({ op: wire.wireValues.ProvisionOperation.Reset })), signal, 90000);
-                await forWireChunks(bytes, 19, () => signal.throwIfAborted(), async chunk => {
-                    await deadline(this.tx.writeValueWithResponse(wire.encodeProvisionFrame({ op: wire.wireValues.ProvisionOperation.Append }, chunk)), signal);
-                });
-                await deadline(this.tx.writeValueWithResponse(wire.encodeProvisionFrame({ op: wire.wireValues.ProvisionOperation.Commit })), signal);
-                const value = await deadline(this.rx.readValue(), signal);
-                const reply = JSON.parse(decoder.decode(value));
-                if (typeof reply.error === "string" && reply.error) throw new Error("Wi-Fi設定に失敗しました。入力または機器の接続状態を確認してください。");
-                return reply;
-            } catch (error) {
-                if (error instanceof Error && /GATT Error: Not paired/i.test(error.message)) {
-                    throw new Error("BLEのペアリング認証が完了していません。Windowsのペアリング要求で123456を入力し、もう一度操作してください。要求が出ない場合はWindowsのBluetooth設定でこの基板の登録を削除し、diagramからBLE接続し直してください。");
-                }
-                throw error;
-            } finally { bytes.fill(0); bytes = new Uint8Array(); }
-        });
-        this.tail = task; return task;
+        return this.call(data, signal);
     }
     /**
      * 現在のBLE機器のWi-Fi情報を読み、機器形式と教材用キーを検証する。
@@ -233,7 +210,16 @@ export class BLEWifiSetup {
 }
 
 /** One authenticated control session. HTTP fallback supports secure-page local-network access. */
-export class RobotWifi implements ControlTransport {
+export class RobotWifi {
+    /** 生成した経路で一件を書き込む。認証とHTTP／WebSocketの選択は既存driverが所有する。 */
+    writeChannel(info: import("../protocol/protocol-types").ProtocolChannel, bytes: Uint8Array): Promise<void> {
+        return this.writeControl(info.socketOperation || info.httpPath.slice(1), bytes);
+    }
+
+    /** 生成したRead経路から同じ認証接続の値を取得する。 */
+    readChannel(info: import("../protocol/protocol-types").ProtocolChannel): Promise<DataView> {
+        return this.readControlValue(info.httpPath.slice(1), 0, info.maximum, this.session);
+    }
     /**
      * 共通通信層でBLEとWi-Fiの経路を区別する識別子。
      */
@@ -485,41 +471,6 @@ export class RobotWifi implements ControlTransport {
         }
     }
 
-    /** Command v1を認証付きで送る。機器のStatus ACKは共通層が照合する。 */
-    async write(bytes: Uint8Array): Promise<void> {
-        await this.writeControl(jsonwire.transportRoutes.Command.op, bytes);
-    }
-
-    /**
-     * 機器一覧の生バイト列を16進文字列で送る。空の一覧は空文字列のPOST／dataとして送る。
-     * HMAC対象はsession|counter|/device-info|data。Commandの署名を別窓口へ流用しない。
-     * HTTPはコールバックへの配送応答、WebSocketはブラウザーの送信キューへの追加までを待つ。
-     * ESP32の内容検証ACKは待たない。
-     */
-    async writeDeviceInfo(bytes: Uint8Array): Promise<void> {
-        if (bytes.byteLength > DeviceInfoMaxLength) {
-            throw new Error("機器情報の送信サイズが上限を超えています。");
-        }
-        await this.writeControl(jsonwire.transportRoutes.DeviceInfo.op, bytes);
-    }
-
-    /**
-     * 最大1024バイトの一括転送を認証済みWi-Fiへ接続する。最終Resultだけを別Readで確認する。
-     * Resultはセンサー通知から独立した署名付きHTTP Readを使う。共通契約はbytecode-transfer.ts。
-     */
-    async openBytecode(): Promise<BytecodeChannel> {
-        if (!this.connected) {
-            throw new Error("Wi-Fi接続が切れました。");
-        }
-        const session = this.session;
-        return jsonwire.createBytecodeChannel(() => {
-            if (!this.connected || session !== this.session) {
-                throw new Error("機器の接続が変わりました。");
-            }
-        }, (route, bytes) => this.writeControl(route.op, bytes),
-            route => this.readControlValue(route.path.slice(1), route.min_bytes, route.max_bytes, session));
-    }
-
     /** 同じ接続・要求番号・窓口の署名付きRead値だけを復号する。契約はbytecode-transfer.ts/debug-protocol.ts。 */
     private async readControlValue(resource: string,
         minLength: number, maxLength: number, session: string): Promise<DataView> {
@@ -536,20 +487,6 @@ export class RobotWifi implements ControlTransport {
             throw new Error("機器の応答の長さが不正です。");
         }
         return new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    }
-
-    /** ACK・停止Event・選択Dataを独立したHTTP Readで取得し、停止検出は共通の1秒ポーリングを使う。 */
-    async openDebug(): Promise<DebugChannel> {
-        if (!this.connected) {
-            throw new Error("Wi-Fi接続が切れました。");
-        }
-        const session = this.session;
-        return jsonwire.createDebugChannel(() => {
-            if (!this.connected || session !== this.session) {
-                throw new Error("機器の接続が変わりました。");
-            }
-        }, (route, bytes) => this.writeControl(route.op, bytes),
-            route => this.readControlValue(route.path.slice(1), route.min_bytes, route.max_bytes, session));
     }
     /**
      * 現在セッションでJPEGを認証付き取得し、通常制御とは別のBlobとして返す。

@@ -1,15 +1,13 @@
 /**
- * Python BLE／Wi-Fiデバッグ通信の中心契約。Control/Resultはversion=2、Eventはversion=3。
- * device-connection.tsが接続世代、control-connection.tsが通常指令と共有する待ち列を所有する。
- * 本ファイルが一覧転送と停止値の復号を行う。PythonのStart時の一覧はbytecode-transfer.tsの一括転送に含める。
- * ESP32のbytecode_debugger.cppがloop()で要求を処理し、bytecode_vm.cppが停止値を作る。
- * 要求・結果・Event・Snapshotの固定領域はwire.protoの生成codecを使う。
- * 段階転送・結果待ち・ACK後のData読取りと最終領域へのコピーはwire-transfer.tsを使う。
- * service/rpcから要求組立て・応答の対応キーとC++の形式検査・振分けを生成する。
- * 要求番号・待ち列・世代は所有者、PC適用・停止ID・VM操作は型付きの機能ハンドラーが担当する。
- * PC・停止ID・所有コードの照合は本ファイルに残す。
+ * デバッグの機能状態とSnapshotの意味を扱う。
+ * Rpcが要求番号・ACK照合・分割転送・選択Read・期限を所有し、transportがNotify/Readを進める。
+ * 本ファイルはコード世代・停止IDと画面表示を照合する。ESP32側の機能はDebugServiceへ接続する。
  */
-import { forWireChunks, uploadWire, waitWireResult } from "./wire-transfer";
+import { ControlConnection, view } from "./control-connection";
+import { ProtocolChannelId as Channel } from "../protocol/protocol-constants.generated";
+import * as codec from "../protocol/protocol-codec.generated";
+import { rpcMethods } from "./device-rpc.generated";
+import { DebugBeginLayout } from "../protocol/protocol-messages.generated";
 import * as wire from "./device-wire.generated";
 import { type BytecodeReceipt } from "./bytecode-transfer";
 
@@ -31,54 +29,6 @@ export type DebugAction = "continue" | "over" | "in" | "out";
  * 再開・3種のステップ操作をControlの操作番号10〜13へ対応付ける表。
  */
 const debugActions: Record<DebugAction, number> = { continue: wire.wireValues.DebugOperation.Continue, over: wire.wireValues.DebugOperation.Over, in: wire.wireValues.DebugOperation.In, out: wire.wireValues.DebugOperation.Out };
-
-/**
- * 通信経路から独立した要求・ACK・停止Event・選択Dataの窓口。
- * BLEは従来の4 Characteristic、Wi-FiはPOST /debug-controlまたはWS op=debug-controlと、
- * GET /debug-result、/debug-event、/debug-dataを使う。各バイト形式は同じで20バイト以下。
- * Wi-FiのReadはWS利用時もHTTPを使い、1秒周期で停止Eventを確認する。センサー通知へ混在させない。
- * Readの応答と署名形式はrobot-wifi.tsの認証済みReadと共通で、resourceに各窓口名を使う。
- * 要求はsession|counter|path|payload、応答はsession|resource|counter|dataをHMACで検証する。
- * ACK・Event・DataはESP32で別々に保持し、同一接続内でも通知によってACKを上書きしない。
- * BLE Notifyは読出しの契機に使い、どちらの経路もEvent Readで最新の停止状態を確定する。
- * 切断・切替では接続の経路と世代を組で照合し、旧要求・Snapshot・要求番号を失効させる。
- * プログラム世代・stopId・PC・Data選択とACK照合は共通のPythonDebugTransportが担当する。
- * F9の行からPCへの変換はpython/debug-info.tsが担当する。
- *
- * 同じServiceのUUID末尾は既存と共通で、先頭はControl=f3641409(Write with response)、
- * Result=f364140a(Read)、Event=f364140b(Read/Notify)、Data=f364140c(Read)。全パケット20バイト以下。
- * ACKと非同期Eventは別Characteristicに保持し、通知でACKを上書きしない。
- */
-export interface DebugChannel {
-    /**
-     * 20バイト以下のデバッグ要求を専用窓口へ送る。
-     *
-     * @param data 初期属性または処理対象のデータ。
-     */
-    writeControl(data: Uint8Array): Promise<void>;
-    /**
-     * 専用の受付結果を読み取る。書込みの成功とは別に照合する。
-     */
-    readResult(): Promise<DataView>;
-    /**
-     * 最新のVM状態を専用Event窓口から読む。
-     */
-    readEvent(): Promise<DataView>;
-    /**
-     * 直前のCHUNK要求で選択した停止データを読む。
-     */
-    readData(): Promise<DataView>;
-    /**
-     * Event変更の契機を購読し、解除関数を返す。
-     *
-     * @param listener 変更通知を受け取る処理。
-     */
-    subscribeEvents?(listener: () => void): () => void;
-    /**
-     * 利用する経路でEvent通知の受信を開始する。
-     */
-    startEvents?(): Promise<unknown>;
-}
 
 /**
  * 検証済みのVM状態イベント。停止時のSnapshot情報と非停止時の進捗を区別する。
@@ -179,11 +129,6 @@ export interface DebugSnapshot {
      */
     strings: ReadonlyMap<number, string>;
 }
-
-/**
- * 共通待ち列・期限・接続照合を通して一つの通信操作を実行する入口。
- */
-type RunTransport = <T>(operation: () => Promise<T>) => Promise<T>;
 
 /**
  * Event version=3の長さ・状態別フィールドを検証し、非Pausedの進捗をSnapshotと区別する。
@@ -351,18 +296,6 @@ export class PythonDebugTransport {
      */
     private epoch = 0;
     /**
-     * 通信要求を直列化する待ち列の末尾Promise。
-     */
-    private tail: Promise<unknown> = Promise.resolve();
-    /**
-     * 期限監視または定期監視に使うタイマーの予約。
-     */
-    private timer?: ReturnType<typeof setInterval>;
-    /**
-     * 状態EventのReadが進行中かを示す重複取得防止フラグ。
-     */
-    private polling = false;
-    /**
      * 最後に受理した検証済みのVM状態イベント。
      */
     private event?: DebugEvent;
@@ -386,24 +319,8 @@ export class PythonDebugTransport {
      * 再開・ステップ操作のACKを待っている状態。
      */
     private executing = false;
-
-    /**
-     * この型の状態と依存先を初期化する。
-     *
-     * @param channel 操作対象のサーボCH番号。
-     */
-    constructor(/** 現在の経路別のデバッグ通信窓口。 */ private readonly channel: DebugChannel,
-        /**
-         * 通常指令と共有する待ち列で一つの通信処理を実行する関数。
-         */
-        private readonly run: RunTransport, /** 所有元の接続とプログラムの有効性を照合する処理。 */ private readonly current: () => void,
-        /**
-         * 現在の接続で非再利用の要求IDを割り当てる処理。
-         */
-        private readonly nextRequestId: () => number,
-        /**
-         * 停止値・取得エラー・VM状態を所有元へ通知する処理。
-         */
+    /** 接続基盤と機能の世代検査・画面通知を稼働中借用する。 */
+    constructor(private readonly connection: ControlConnection, private readonly current: () => void,
         private readonly publish: (snapshot?: DebugSnapshot, error?: Error, event?: DebugEvent) => void) {
     }
 
@@ -419,84 +336,30 @@ export class PythonDebugTransport {
             throw new DOMException("デバッグ通信を取り消しました。", "AbortError");
         }
     }
-
-    /**
-     * 同じControl/Result/Dataを使う要求を直列化する。PING用の共通待ち列は操作ごとに返す。
-     *
-     * 整数はlittle endian。Control共通8バイト: version:u8@0=2、op:u8@1、requestId:u16@2、
-     * programRevision:u32@4。requestIdは接続内で1から単調増加し、周回前に再接続する。
-     * 自動再送は行わない。GATT Write成功とloop()での処理結果は区別する。
-     * op=1 BEGIN: 12バイト、個数:u32@8。対象コードは共通ヘッダーのprogramRevisionで照合する。
-     * op=2 DATA: 14〜20バイト、開始index:u32@8、PC:u16の昇順列@12（最大4個）。
-     * op=3 COMMIT: 8バイト。全件・全PCの命令境界を検証してから全置換する。
-     * op=4 STATUS: 8バイト、revision=0。保持イメージのrevision・全体長を取得する。
-     * op=5 CHUNK: 16バイト、stopId:u32@8、Snapshot内offset:u32@12。
-     * op=6 ABORT: 8バイト。未完了一覧だけを破棄する。
-     * op=7/8/9 POINTS_BEGIN/DATA/COMMIT: 1/2/3と同じ形式で、ステップ用PC表を別に全置換する。
-     * ステップ用は最大65536点。Pythonの文開始・条件評価・関数入口・暗黙return前を同一生成から送る。
-     * VMは1PC=1bitで保持する。CALL継続は表へ含めず、In/Overで文の途中に停止しない。
-     * op=10 CONTINUE、11 OVER、12 IN、13 OUT: 12バイト、現在のstopId:u32@8。
-     * PausedかつSnapshot/世代/stopId一致、一覧受信中でない場合だけ受け付け、Result.valueで消費したstopIdを返す。
-     * 成功後は旧Snapshotを破棄する。同じか古いrequestIdは再実行しない。
-     * 古いstopIdの操作は再開後や別の停止へ適用しない。モジュールのOUTは拒否する。
-     * 両一覧のBEGIN/DATA/COMMITはRunningでは拒否する。0個COMMITでその表を全解除。
-     * ブレークポイントは最大4096個、ステップ用は最大65536個、受信無進捗期限5秒。
-     * STATUS以外は現在revision一致を必須とし、同じ接続世代の要求だけを処理する。
-     *
-     * Resultは20バイト: version:u8@0、op:u8@1、requestId:u16@2、code:u8@4、VM state:u8@5、
-     * 予約:u16@6=0、revision:u32@8、value:u32@12、extra:u32@16。
-     * STATUSのvalue=0、extra=全体長。DATA/COMMITのvalue=受信／確定個数。
-     * CHUNKのvalue=選択offset、extra=Dataの長さ1〜20。Data設定後にACKを公開し、
-     * selectionは確定するvalueと任意のData受信先。位置・長さは生成した照合を使う。
-     * 共通待機がACK確認後にDataを読み、受信先へ直接コピーするまで論理要求を直列化する。
-     * makeは要求時に確定したコード世代・停止IDを保持し、待ち列の後で別の実行へ付け替えない。
-     * code: 0成功、1形式、2順序、3範囲、4メモリ、5予約、6不正PC等、7実行中／混雑、8世代／停止失効、9期限。
-     */
-    private request(make: (id: number) => wire.DebugRequest, signal?: AbortSignal,
-        selection?: { value: number; data?: Uint8Array }): Promise<wire.WireDebugResult> {
-        const task = this.tail.catch(() => {}).then(async () => {
-            this.check(signal);
-            const id = this.nextRequestId();
-            const packet = make(id);
-            await this.run(() => {
-                this.check(signal);
-                return this.channel.writeControl(packet.bytes);
-            });
-            const expected = { ...packet.expected,
-                ...(selection ? { value: selection.value } : {}), ...(selection?.data ? { extra: selection.data.byteLength } : {}) };
-            return waitWireResult(
-                () => this.run(() => this.channel.readResult()), reply => wire.acceptDebugResult(reply, expected),
-                () => this.check(signal), wire.uploadLayouts.Breakpoints,
-                selection?.data ? { read: () => this.run(() => this.channel.readData()), target: selection.data } : undefined);
-        });
-        this.tail = task;
-        return task;
+    /** 生成した要求を共通Rpcへ渡し、照合済みのACKを機能の値へ変換する。 */
+    private async request(make: (id: number) => wire.DebugRequest, signal?: AbortSignal): Promise<wire.WireDebugResult> {
+        this.check(signal);
+        const packet = make(0);
+        const reply = await this.connection.call(Channel.DebugControl, packet.bytes, signal, () => this.check(signal));
+        this.check(signal);
+        return wire.readDebugResult(reply);
     }
-
-    /**
-     * 1/2/3と7/8/9の共通段階転送。どちらも確定まで部分一覧を実行へ使わない。
-     *
-     * 一覧は命令列先頭=0のPCであり、ソース行番号ではない。検証済み命令のbit7だけをESP32で変更し、
-     * programRevisionは維持する。切断・Wi-Fi切替でフラグを解除する。
-     */
+    /** PC列を一つの本体へ組み、共通uint8転送へ渡す。途中の一覧を実行へ使わない。 */
     private async sendPcList(pcs: readonly number[], points: boolean, signal?: AbortSignal): Promise<void> {
         const sorted = [...new Set(pcs)].sort((a, b) => a - b);
-        if (sorted.length > (points ? wire.wireLimits.ProgramBundle.points : debugProtocol.maxBreakpoints)
-            || sorted.some(pc => !Number.isInteger(pc) || pc < 0 || pc > 65535)) {
-            throw new RangeError("デバッグ用PC一覧の範囲または個数が不正です。");
+        const maximum = points ? wire.wireLimits.ProgramBundle.points : debugProtocol.maxBreakpoints;
+        if (sorted.length > maximum || sorted.some(pc => !Number.isInteger(pc) || pc < 0 || pc > 65535)) {
+            throw new RangeError("デバッグ用PC一覧が範囲外です。");
         }
-        const bytes = new Uint8Array(sorted.length * 2);
-        const values = new DataView(bytes.buffer);
-        sorted.forEach((pc, index) => wire.writePc(values, index * 2, { value: pc }));
-        const revision = this.revision;
-        const layout = points ? wire.uploadLayouts.Points : wire.uploadLayouts.Breakpoints;
-        const make = points ? wire.makeDebugPoints : wire.makeDebugBreakpoints;
-        await uploadWire(bytes, layout.headerLength + wire.wireLimits.DebugFrame.payload, layout, async (op, position, body) => {
-            const request = op === layout.abort ? (id: number) => wire.makeDebugClear(id, revision)
-                : (id: number) => make(op, id, revision, body);
-            const ack = await this.request(request, op === layout.abort ? undefined : signal);
-            return ack.value;
-        }, () => this.check(signal));
+        const headerLength = DebugBeginLayout.ByteLength;
+        const bytes = new Uint8Array(headerLength + sorted.length * wire.wireLayouts.Pc.byteLength);
+        codec.encodeDebugBegin({ op: points ? wire.wireValues.DebugOperation.PointsBegin : wire.wireValues.DebugOperation.Begin,
+            request: 0, revision: this.revision, count: sorted.length }, { data: bytes, capacity: headerLength, length: 0 });
+        const value = new DataView(bytes.buffer);
+        sorted.forEach((pc, index) => wire.writePc(value, headerLength + index * wire.wireLayouts.Pc.byteLength, { value: pc }));
+        const method = rpcMethods["debug.breakpoints"];
+        await this.connection.request({ service: method.serviceId, method: method.methodId, object: 0, expectsResult: true },
+            bytes, signal, 0, () => this.check(signal));
     }
 
     /** 元イメージと照合し、ブレークポイントと任意のステップ表を確定してから自動受信を開始する。 */
@@ -523,20 +386,21 @@ export class PythonDebugTransport {
         this.revision = receipt.revision;
         await this.monitor(signal);
     }
-
-    /** 接続後の状態Read/Notifyを開始する。開始直後に終了・Pausedとなった場合も最新状態を読む。 */
+    /** 共通RpcのEvent購読を開始する。Notifyと定期Readはtransportへ任せる。 */
     private async monitor(signal?: AbortSignal): Promise<void> {
-        if (this.timer === undefined) {
-            this.releaseEvents = this.channel.subscribeEvents?.(this.changed);
-            if (this.channel.startEvents) {
-                await this.run(() => this.channel.startEvents!());
-            }
-            this.check(signal);
-            this.timer = setInterval(() => {
-                void this.poll().catch(error => this.fail(error));
-            }, 1000);
+        this.check(signal);
+        if (!this.releaseEvents) {
+            this.releaseEvents = this.connection.subscribe(Channel.DebugEvent, bytes => {
+                if (!this.disposed && !this.executing) {
+                    try {
+                        this.accept(parseEvent(view(bytes)));
+                    }
+                    catch (error) {
+                        this.fail(error);
+                    }
+                }
+            });
         }
-        await this.poll();
     }
 
     /**
@@ -557,7 +421,7 @@ export class PythonDebugTransport {
         this.invalidateSnapshot();
         try {
             await this.request(id => wire.makeDebugExecute(debugActions[action], id, snapshot.revision, snapshot.stopId),
-                signal, { value: snapshot.stopId });
+                signal);
         }
         catch (error) {
             // ACKだけが失われた場合も、現在のEventから実際の停止・実行状態を復旧する。
@@ -567,9 +431,6 @@ export class PythonDebugTransport {
         finally {
             this.executing = false;
             this.event = undefined;
-            if (!signal?.aborted) {
-                await this.poll().catch(error => this.fail(error));
-            }
         }
     }
 
@@ -581,36 +442,6 @@ export class PythonDebugTransport {
             // 取得済み停止のEvent Read失敗でも、次回の成功時に全データを再取得して表示を復旧する。
             this.completed = undefined;
             this.publish(undefined, error instanceof Error ? error : new Error("デバッグ停止データを取得できませんでした。"), this.event);
-        }
-    }
-
-    /**
-     * 通知内容を直接採用せず、最新EventのReadを要求するイベントハンドラー。
-     */
-    private changed = (): void => {
-        // 遅延Notifyは読取りの契機にだけ使い、古いRunning通知で新しい停止値を消さない。
-        void this.poll().catch(error => this.fail(error));
-    };
-
-    /**
-     * 重複と再開操作中のReadを避け、現世代のEventだけを受理する。
-     */
-    private async poll(): Promise<void> {
-        if (this.polling || this.disposed || this.executing) {
-            return;
-        }
-        this.polling = true;
-        const epoch = this.epoch;
-        try {
-            const value = await this.run(() => this.channel.readEvent());
-            this.check();
-            if (epoch !== this.epoch) {
-                return;
-            }
-            this.accept(parseEvent(value));
-        }
-        finally {
-            this.polling = false;
         }
     }
 
@@ -655,13 +486,7 @@ export class PythonDebugTransport {
             }
         });
     }
-
-    /**
-     * SnapshotはPaused中だけ有効。Stop・Start・プログラム置換・接続世代変更で無効化し、
-     * 全チャンク・構造を検証するまで公開しない。大域・スタック・PC/BP/SPは同じ停止の値。
-     * ブレークポイント停止はVMだけを止め、機器出力・補間は維持する。StopとPINGは既存経路を維持する。
-     * 再開は現在の到達だけを消費し、ループの次周は同じPCでも停止する。NativePendingの再試行は到達に数えない。
-     */
+    /** 停止IDを含む生成要求を共通uint8受信へ渡し、完成後だけSnapshotを解釈する。 */
     private async download(event: DebugEvent, epoch: number): Promise<void> {
         const check = () => {
             this.check();
@@ -669,20 +494,10 @@ export class PythonDebugTransport {
                 throw new DOMException("停止データの取得を取り消しました。", "AbortError");
             }
         };
-        const bytes = new Uint8Array(event.byteLength);
-        await forWireChunks(bytes, wire.wireLimits.SnapshotTransfer.chunkBytes, check, async (target, offset) => {
-            await this.request(id => wire.makeDebugChunk(id, event.revision, event.stopId, offset),
-                undefined, { value: offset, data: target });
-        });
-        // 最終チャンク後にもデバイスの停止ID・版を照合し、Stop/再開始との競合を検出する。
+        const bytes = await this.connection.download(event.byteLength, debugProtocol.maxSnapshotLength,
+            wire.wireLimits.SnapshotTransfer.chunkBytes, Channel.DebugControl, Channel.DebugData,
+            offset => wire.makeDebugChunk(0, event.revision, event.stopId, offset).bytes, check);
         check();
-        const value = await this.run(() => this.channel.readEvent());
-        check();
-        const latest = parseEvent(value);
-        if (latest.state !== 5 || latest.code !== 0 || latest.stopId !== event.stopId || latest.revision !== event.revision
-            || latest.byteLength !== event.byteLength) {
-            throw new Error("取得中に停止情報が変わりました。");
-        }
         const snapshot = decodeSnapshot(bytes, event);
         this.completed = event.stopId;
         this.publish(snapshot, undefined, event);
@@ -702,7 +517,6 @@ export class PythonDebugTransport {
     dispose(): void {
         this.disposed = true;
         this.epoch++;
-        clearInterval(this.timer);
         this.releaseEvents?.();
         this.releaseEvents = undefined;
     }

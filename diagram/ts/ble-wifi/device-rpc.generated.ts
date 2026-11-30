@@ -32,7 +32,7 @@ export const rpcApiVersion = 1;
 
 export const rpcMaxPending = 32;
 
-export const rpcSchemaFingerprint = "28a8ad4223392f71b083bf056dc0bdd4e1d73a19e6c45d1e38307c2d57f19fb1";
+export const rpcSchemaFingerprint = "b824756f04e923cae2b8d513f0a2c141b3ff63d833a994713cb0217b3aa77ed8";
 
 
 
@@ -899,7 +899,6 @@ export const rpcMethods = {
         "synchronous": false,
         "priority": false,
         "completion": "connected",
-        "ioTimeoutMs": 0,
         "request": "Empty",
         "response": "Empty"
     },
@@ -916,7 +915,6 @@ export const rpcMethods = {
         "synchronous": true,
         "priority": true,
         "completion": "invalidated",
-        "ioTimeoutMs": 0,
         "request": "Reason",
         "response": "Empty"
     },
@@ -933,7 +931,6 @@ export const rpcMethods = {
         "synchronous": false,
         "priority": false,
         "completion": "write",
-        "ioTimeoutMs": 2500,
         "request": "Empty",
         "response": "Empty"
     },
@@ -950,7 +947,6 @@ export const rpcMethods = {
         "synchronous": false,
         "priority": false,
         "completion": "ack",
-        "ioTimeoutMs": 2500,
         "request": "Empty",
         "response": "Empty",
         "command": {
@@ -978,7 +974,6 @@ export const rpcMethods = {
         "synchronous": false,
         "priority": false,
         "completion": "ack",
-        "ioTimeoutMs": 2500,
         "request": "Empty",
         "response": "Empty",
         "command": {
@@ -1006,7 +1001,6 @@ export const rpcMethods = {
         "synchronous": false,
         "priority": false,
         "completion": "subscription",
-        "ioTimeoutMs": 0,
         "request": "Empty",
         "response": "ConnectionState"
     },
@@ -1023,7 +1017,6 @@ export const rpcMethods = {
         "synchronous": false,
         "priority": false,
         "completion": "ack",
-        "ioTimeoutMs": 2500,
         "request": "ArmRequest",
         "response": "Empty",
         "command": {
@@ -1082,7 +1075,6 @@ export const rpcMethods = {
         "synchronous": false,
         "priority": false,
         "completion": "ack",
-        "ioTimeoutMs": 2500,
         "request": "MoveRequest",
         "response": "Empty",
         "command": {
@@ -1115,7 +1107,6 @@ export const rpcMethods = {
         "synchronous": false,
         "priority": false,
         "completion": "ack",
-        "ioTimeoutMs": 2500,
         "request": "SpeedRequest",
         "response": "Empty",
         "command": {
@@ -1152,7 +1143,6 @@ export const rpcMethods = {
         "synchronous": false,
         "priority": false,
         "completion": "ack",
-        "ioTimeoutMs": 2500,
         "request": "Channel",
         "response": "Empty",
         "command": {
@@ -1181,7 +1171,6 @@ export const rpcMethods = {
         "synchronous": false,
         "priority": true,
         "completion": "ack",
-        "ioTimeoutMs": 2500,
         "request": "Empty",
         "response": "Empty",
         "command": {
@@ -1208,7 +1197,6 @@ export const rpcMethods = {
         "synchronous": false,
         "priority": false,
         "completion": "verified-or-started",
-        "ioTimeoutMs": 2500,
         "request": "UploadRequest",
         "response": "Receipt"
     },
@@ -1225,7 +1213,6 @@ export const rpcMethods = {
         "synchronous": false,
         "priority": false,
         "completion": "initialized",
-        "ioTimeoutMs": 2500,
         "request": "ProgramRequest",
         "response": "Empty",
         "command": {
@@ -1267,7 +1254,6 @@ export const rpcMethods = {
         "synchronous": false,
         "priority": true,
         "completion": "ack",
-        "ioTimeoutMs": 2500,
         "request": "Empty",
         "response": "Empty",
         "command": {
@@ -1309,7 +1295,6 @@ export const rpcMethods = {
         "synchronous": false,
         "priority": false,
         "completion": "verified",
-        "ioTimeoutMs": 2500,
         "request": "BreakpointsRequest",
         "response": "Empty"
     },
@@ -1326,7 +1311,6 @@ export const rpcMethods = {
         "synchronous": false,
         "priority": false,
         "completion": "observing",
-        "ioTimeoutMs": 2500,
         "request": "ProgramRequest",
         "response": "Empty"
     },
@@ -1343,7 +1327,6 @@ export const rpcMethods = {
         "synchronous": false,
         "priority": false,
         "completion": "ack",
-        "ioTimeoutMs": 2500,
         "request": "ExecuteRequest",
         "response": "Empty"
     },
@@ -1360,7 +1343,6 @@ export const rpcMethods = {
         "synchronous": false,
         "priority": false,
         "completion": "subscription",
-        "ioTimeoutMs": 0,
         "request": "Empty",
         "response": "DebugUpdate"
     },
@@ -1377,7 +1359,6 @@ export const rpcMethods = {
         "synchronous": false,
         "priority": false,
         "completion": "dialog",
-        "ioTimeoutMs": 0,
         "request": "Empty",
         "response": "Empty"
     },
@@ -1394,7 +1375,6 @@ export const rpcMethods = {
         "synchronous": true,
         "priority": true,
         "completion": "invalidated",
-        "ioTimeoutMs": 0,
         "request": "Empty",
         "response": "Empty"
     },
@@ -1411,7 +1391,6 @@ export const rpcMethods = {
         "synchronous": false,
         "priority": false,
         "completion": "reply",
-        "ioTimeoutMs": 2500,
         "request": "Empty",
         "response": "WifiInfo"
     },
@@ -1428,7 +1407,6 @@ export const rpcMethods = {
         "synchronous": false,
         "priority": false,
         "completion": "scan-complete",
-        "ioTimeoutMs": 2500,
         "request": "Empty",
         "response": "WifiNetworks"
     },
@@ -1445,7 +1423,6 @@ export const rpcMethods = {
         "synchronous": false,
         "priority": false,
         "completion": "configured",
-        "ioTimeoutMs": 2500,
         "request": "WifiConfigureRequest",
         "response": "WifiInfo"
     },
@@ -1462,7 +1439,6 @@ export const rpcMethods = {
         "synchronous": false,
         "priority": false,
         "completion": "reply",
-        "ioTimeoutMs": 2500,
         "request": "Empty",
         "response": "WifiInfo"
     },
@@ -1479,7 +1455,6 @@ export const rpcMethods = {
         "synchronous": false,
         "priority": false,
         "completion": "authenticated-control",
-        "ioTimeoutMs": 0,
         "request": "Endpoint",
         "response": "Empty"
     },
@@ -1496,7 +1471,6 @@ export const rpcMethods = {
         "synchronous": false,
         "priority": false,
         "completion": "jpeg",
-        "ioTimeoutMs": 4000,
         "request": "Empty",
         "response": "Image"
     },
@@ -1506,14 +1480,13 @@ export const rpcMethods = {
         "method": "Open",
         "serviceId": 8,
         "methodId": 1,
-        "transport": "ble",
+        "transport": "both",
         "scope": "device",
         "subscription": "",
         "hasRequest": true,
         "synchronous": false,
         "priority": false,
         "completion": "channel",
-        "ioTimeoutMs": 2500,
         "request": "Nonce",
         "response": "RemoteClient"
     },
@@ -1523,14 +1496,13 @@ export const rpcMethods = {
         "method": "Configure",
         "serviceId": 9,
         "methodId": 1,
-        "transport": "ble",
+        "transport": "both",
         "scope": "remote",
         "subscription": "",
         "hasRequest": true,
         "synchronous": false,
         "priority": false,
         "completion": "registered",
-        "ioTimeoutMs": 2500,
         "request": "RegistryRequest",
         "response": "Empty"
     },
@@ -1540,14 +1512,13 @@ export const rpcMethods = {
         "method": "Read",
         "serviceId": 9,
         "methodId": 2,
-        "transport": "ble",
+        "transport": "both",
         "scope": "remote",
         "subscription": "",
         "hasRequest": false,
         "synchronous": false,
         "priority": false,
         "completion": "head",
-        "ioTimeoutMs": 2500,
         "request": "Empty",
         "response": "RemoteRequest"
     },
@@ -1557,14 +1528,13 @@ export const rpcMethods = {
         "method": "Acknowledge",
         "serviceId": 9,
         "methodId": 3,
-        "transport": "ble",
+        "transport": "both",
         "scope": "remote",
         "subscription": "",
         "hasRequest": true,
         "synchronous": false,
         "priority": false,
         "completion": "worker-accepted",
-        "ioTimeoutMs": 2500,
         "request": "RequestId",
         "response": "Empty"
     },
@@ -1574,14 +1544,13 @@ export const rpcMethods = {
         "method": "End",
         "serviceId": 9,
         "methodId": 4,
-        "transport": "ble",
+        "transport": "both",
         "scope": "remote",
         "subscription": "",
         "hasRequest": false,
         "synchronous": false,
         "priority": false,
         "completion": "unregistered",
-        "ioTimeoutMs": 2500,
         "request": "Empty",
         "response": "Empty"
     },
@@ -1598,7 +1567,6 @@ export const rpcMethods = {
         "synchronous": false,
         "priority": false,
         "completion": "subscription",
-        "ioTimeoutMs": 0,
         "request": "SensorOwner",
         "response": "SensorSample"
     },
@@ -1615,7 +1583,6 @@ export const rpcMethods = {
         "synchronous": false,
         "priority": false,
         "completion": "ack",
-        "ioTimeoutMs": 2500,
         "request": "StreamRate",
         "response": "Empty",
         "command": {

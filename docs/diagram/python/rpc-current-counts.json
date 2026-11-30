@@ -1,0 +1,869 @@
+{
+  "capturedOn": "2026-11-30",
+  "state": "rpc-migration-working-tree",
+  "counting": "Approximate nonblank physical lines excluding comments. Whole selected files counted, not communication-only. VM and application are separate; generated files are outside manual totals.",
+  "totals": {
+    "uroa/protocol": 153,
+    "uroa/generated": 9827,
+    "uroa/transport": 254,
+    "uroa/rpc": 965,
+    "esp32/generated": 8768,
+    "esp32/protocol": 233,
+    "esp32/transport": 224,
+    "esp32/rpc": 1299,
+    "esp32/ble": 275,
+    "esp32/wifi": 1021,
+    "esp32/services": 1861,
+    "esp32/surrounding": 2746,
+    "esp32/generated_surrounding": 763,
+    "esp32/application": 96,
+    "uroa/drivers": 358,
+    "uroa/services": 998,
+    "uroa/ownership": 1397,
+    "uroa/generator": 2561,
+    "uroa/schema": 1678,
+    "uroa/surrounding": 2790
+  },
+  "files": [
+    {
+      "repository": "uroa",
+      "group": "protocol",
+      "generated": false,
+      "path": "diagram/ts/protocol/protocol-codec-support.ts",
+      "codeLines": 75
+    },
+    {
+      "repository": "uroa",
+      "group": "protocol",
+      "generated": true,
+      "path": "diagram/ts/protocol/protocol-codec.generated.ts",
+      "codeLines": 5446
+    },
+    {
+      "repository": "uroa",
+      "group": "protocol",
+      "generated": true,
+      "path": "diagram/ts/protocol/protocol-constants.generated.ts",
+      "codeLines": 195
+    },
+    {
+      "repository": "uroa",
+      "group": "protocol",
+      "generated": true,
+      "path": "diagram/ts/protocol/protocol-messages.generated.ts",
+      "codeLines": 759
+    },
+    {
+      "repository": "uroa",
+      "group": "protocol",
+      "generated": false,
+      "path": "diagram/ts/protocol/protocol-types.ts",
+      "codeLines": 35
+    },
+    {
+      "repository": "uroa",
+      "group": "protocol",
+      "generated": false,
+      "path": "diagram/ts/protocol/protocol.ts",
+      "codeLines": 43
+    },
+    {
+      "repository": "uroa",
+      "group": "transport",
+      "generated": false,
+      "path": "diagram/ts/transport/control-transport.ts",
+      "codeLines": 225
+    },
+    {
+      "repository": "uroa",
+      "group": "transport",
+      "generated": false,
+      "path": "diagram/ts/transport/transport-types.ts",
+      "codeLines": 29
+    },
+    {
+      "repository": "uroa",
+      "group": "rpc",
+      "generated": false,
+      "path": "diagram/ts/rpc/byte-receiver.ts",
+      "codeLines": 92
+    },
+    {
+      "repository": "uroa",
+      "group": "rpc",
+      "generated": false,
+      "path": "diagram/ts/rpc/byte-sender.ts",
+      "codeLines": 63
+    },
+    {
+      "repository": "uroa",
+      "group": "rpc",
+      "generated": false,
+      "path": "diagram/ts/rpc/rpc-deadline.ts",
+      "codeLines": 31
+    },
+    {
+      "repository": "uroa",
+      "group": "rpc",
+      "generated": false,
+      "path": "diagram/ts/rpc/rpc-types.ts",
+      "codeLines": 55
+    },
+    {
+      "repository": "uroa",
+      "group": "rpc",
+      "generated": false,
+      "path": "diagram/ts/rpc/rpc.ts",
+      "codeLines": 724
+    },
+    {
+      "repository": "esp32",
+      "group": "protocol",
+      "generated": true,
+      "path": "lib/protocol/include/protocol_codec.generated.h",
+      "codeLines": 123
+    },
+    {
+      "repository": "esp32",
+      "group": "protocol",
+      "generated": false,
+      "path": "lib/protocol/include/protocol_codec_support.h",
+      "codeLines": 15
+    },
+    {
+      "repository": "esp32",
+      "group": "protocol",
+      "generated": true,
+      "path": "lib/protocol/include/protocol_constants.generated.h",
+      "codeLines": 219
+    },
+    {
+      "repository": "esp32",
+      "group": "protocol",
+      "generated": true,
+      "path": "lib/protocol/include/protocol_messages.generated.h",
+      "codeLines": 762
+    },
+    {
+      "repository": "esp32",
+      "group": "protocol",
+      "generated": false,
+      "path": "lib/protocol/include/protocol_types.h",
+      "codeLines": 48
+    },
+    {
+      "repository": "esp32",
+      "group": "protocol",
+      "generated": false,
+      "path": "lib/protocol/include/uroa_protocol.h",
+      "codeLines": 22
+    },
+    {
+      "repository": "esp32",
+      "group": "protocol",
+      "generated": true,
+      "path": "lib/protocol/include/uroa_rpc.generated.h",
+      "codeLines": 119
+    },
+    {
+      "repository": "esp32",
+      "group": "protocol",
+      "generated": true,
+      "path": "lib/protocol/include/uroa_wire.generated.h",
+      "codeLines": 664
+    },
+    {
+      "repository": "esp32",
+      "group": "protocol",
+      "generated": true,
+      "path": "lib/protocol/src/protocol_codec.generated.cpp",
+      "codeLines": 5584
+    },
+    {
+      "repository": "esp32",
+      "group": "protocol",
+      "generated": false,
+      "path": "lib/protocol/src/protocol_codec_support.cpp",
+      "codeLines": 101
+    },
+    {
+      "repository": "esp32",
+      "group": "protocol",
+      "generated": false,
+      "path": "lib/protocol/src/protocol_types.cpp",
+      "codeLines": 7
+    },
+    {
+      "repository": "esp32",
+      "group": "protocol",
+      "generated": false,
+      "path": "lib/protocol/src/uroa_protocol.cpp",
+      "codeLines": 40
+    },
+    {
+      "repository": "esp32",
+      "group": "protocol",
+      "generated": true,
+      "path": "lib/protocol/src/uroa_rpc.generated.cpp",
+      "codeLines": 65
+    },
+    {
+      "repository": "esp32",
+      "group": "protocol",
+      "generated": true,
+      "path": "lib/protocol/src/uroa_wire.generated.cpp",
+      "codeLines": 625
+    },
+    {
+      "repository": "esp32",
+      "group": "transport",
+      "generated": false,
+      "path": "lib/transport/include/transport_types.h",
+      "codeLines": 34
+    },
+    {
+      "repository": "esp32",
+      "group": "transport",
+      "generated": false,
+      "path": "lib/transport/include/uroa_transport.h",
+      "codeLines": 27
+    },
+    {
+      "repository": "esp32",
+      "group": "transport",
+      "generated": false,
+      "path": "lib/transport/src/transport_types.cpp",
+      "codeLines": 3
+    },
+    {
+      "repository": "esp32",
+      "group": "transport",
+      "generated": false,
+      "path": "lib/transport/src/uroa_transport.cpp",
+      "codeLines": 160
+    },
+    {
+      "repository": "esp32",
+      "group": "rpc",
+      "generated": false,
+      "path": "lib/rpc/include/byte_receiver.h",
+      "codeLines": 27
+    },
+    {
+      "repository": "esp32",
+      "group": "rpc",
+      "generated": false,
+      "path": "lib/rpc/include/byte_sender.h",
+      "codeLines": 21
+    },
+    {
+      "repository": "esp32",
+      "group": "rpc",
+      "generated": false,
+      "path": "lib/rpc/include/rpc_deadline.h",
+      "codeLines": 24
+    },
+    {
+      "repository": "esp32",
+      "group": "rpc",
+      "generated": false,
+      "path": "lib/rpc/include/rpc_types.h",
+      "codeLines": 48
+    },
+    {
+      "repository": "esp32",
+      "group": "rpc",
+      "generated": false,
+      "path": "lib/rpc/include/uroa_rpc.h",
+      "codeLines": 115
+    },
+    {
+      "repository": "esp32",
+      "group": "rpc",
+      "generated": false,
+      "path": "lib/rpc/src/byte_receiver.cpp",
+      "codeLines": 87
+    },
+    {
+      "repository": "esp32",
+      "group": "rpc",
+      "generated": false,
+      "path": "lib/rpc/src/byte_sender.cpp",
+      "codeLines": 54
+    },
+    {
+      "repository": "esp32",
+      "group": "rpc",
+      "generated": false,
+      "path": "lib/rpc/src/rpc_deadline.cpp",
+      "codeLines": 29
+    },
+    {
+      "repository": "esp32",
+      "group": "rpc",
+      "generated": false,
+      "path": "lib/rpc/src/rpc_remote.cpp",
+      "codeLines": 183
+    },
+    {
+      "repository": "esp32",
+      "group": "rpc",
+      "generated": false,
+      "path": "lib/rpc/src/rpc_transfers.cpp",
+      "codeLines": 228
+    },
+    {
+      "repository": "esp32",
+      "group": "rpc",
+      "generated": false,
+      "path": "lib/rpc/src/uroa_rpc.cpp",
+      "codeLines": 483
+    },
+    {
+      "repository": "esp32",
+      "group": "ble",
+      "generated": false,
+      "path": "lib/ble/include/uroa_ble.h",
+      "codeLines": 56
+    },
+    {
+      "repository": "esp32",
+      "group": "ble",
+      "generated": false,
+      "path": "lib/ble/src/uroa_ble.cpp",
+      "codeLines": 219
+    },
+    {
+      "repository": "esp32",
+      "group": "wifi",
+      "generated": true,
+      "path": "lib/wifi/include/uroa_json.generated.h",
+      "codeLines": 87
+    },
+    {
+      "repository": "esp32",
+      "group": "wifi",
+      "generated": false,
+      "path": "lib/wifi/include/uroa_wifi.h",
+      "codeLines": 143
+    },
+    {
+      "repository": "esp32",
+      "group": "wifi",
+      "generated": true,
+      "path": "lib/wifi/src/uroa_json.generated.cpp",
+      "codeLines": 229
+    },
+    {
+      "repository": "esp32",
+      "group": "wifi",
+      "generated": false,
+      "path": "lib/wifi/src/uroa_wifi.cpp",
+      "codeLines": 878
+    },
+    {
+      "repository": "esp32",
+      "group": "services",
+      "generated": false,
+      "path": "lib/services/include/browser_service.h",
+      "codeLines": 28
+    },
+    {
+      "repository": "esp32",
+      "group": "services",
+      "generated": false,
+      "path": "lib/services/include/control_context.h",
+      "codeLines": 6
+    },
+    {
+      "repository": "esp32",
+      "group": "services",
+      "generated": true,
+      "path": "lib/services/include/control_rpc.generated.h",
+      "codeLines": 52
+    },
+    {
+      "repository": "esp32",
+      "group": "services",
+      "generated": false,
+      "path": "lib/services/include/debug_service.h",
+      "codeLines": 46
+    },
+    {
+      "repository": "esp32",
+      "group": "services",
+      "generated": false,
+      "path": "lib/services/include/device_native.h",
+      "codeLines": 70
+    },
+    {
+      "repository": "esp32",
+      "group": "services",
+      "generated": false,
+      "path": "lib/services/include/diagram_services.h",
+      "codeLines": 21
+    },
+    {
+      "repository": "esp32",
+      "group": "services",
+      "generated": false,
+      "path": "lib/services/include/program_service.h",
+      "codeLines": 22
+    },
+    {
+      "repository": "esp32",
+      "group": "services",
+      "generated": false,
+      "path": "lib/services/src/browser_service.cpp",
+      "codeLines": 184
+    },
+    {
+      "repository": "esp32",
+      "group": "services",
+      "generated": true,
+      "path": "lib/services/src/control_rpc.generated.cpp",
+      "codeLines": 239
+    },
+    {
+      "repository": "esp32",
+      "group": "services",
+      "generated": false,
+      "path": "lib/services/src/debug_service.cpp",
+      "codeLines": 219
+    },
+    {
+      "repository": "esp32",
+      "group": "services",
+      "generated": false,
+      "path": "lib/services/src/device_native.cpp",
+      "codeLines": 309
+    },
+    {
+      "repository": "esp32",
+      "group": "services",
+      "generated": false,
+      "path": "lib/services/src/diagram_services.cpp",
+      "codeLines": 707
+    },
+    {
+      "repository": "esp32",
+      "group": "services",
+      "generated": false,
+      "path": "lib/services/src/program_service.cpp",
+      "codeLines": 249
+    },
+    {
+      "repository": "esp32",
+      "group": "surrounding",
+      "generated": false,
+      "path": "lib/camera/include/camera.h",
+      "codeLines": 6
+    },
+    {
+      "repository": "esp32",
+      "group": "surrounding",
+      "generated": false,
+      "path": "lib/camera/src/camera.cpp",
+      "codeLines": 60
+    },
+    {
+      "repository": "esp32",
+      "group": "surrounding",
+      "generated": false,
+      "path": "lib/vm/include/bytecode_format.h",
+      "codeLines": 79
+    },
+    {
+      "repository": "esp32",
+      "group": "surrounding",
+      "generated": false,
+      "path": "lib/vm/include/bytecode_heap.h",
+      "codeLines": 26
+    },
+    {
+      "repository": "esp32",
+      "group": "surrounding",
+      "generated": false,
+      "path": "lib/vm/include/bytecode_vm.h",
+      "codeLines": 225
+    },
+    {
+      "repository": "esp32",
+      "group": "surrounding",
+      "generated": true,
+      "path": "lib/vm/include/device_api.generated.h",
+      "codeLines": 75
+    },
+    {
+      "repository": "esp32",
+      "group": "surrounding",
+      "generated": false,
+      "path": "lib/vm/include/numpy_native.h",
+      "codeLines": 14
+    },
+    {
+      "repository": "esp32",
+      "group": "surrounding",
+      "generated": false,
+      "path": "lib/vm/src/bytecode_format.cpp",
+      "codeLines": 130
+    },
+    {
+      "repository": "esp32",
+      "group": "surrounding",
+      "generated": false,
+      "path": "lib/vm/src/bytecode_heap.cpp",
+      "codeLines": 66
+    },
+    {
+      "repository": "esp32",
+      "group": "surrounding",
+      "generated": false,
+      "path": "lib/vm/src/bytecode_vm.cpp",
+      "codeLines": 1630
+    },
+    {
+      "repository": "esp32",
+      "group": "surrounding",
+      "generated": true,
+      "path": "lib/vm/src/device_api.generated.cpp",
+      "codeLines": 688
+    },
+    {
+      "repository": "esp32",
+      "group": "surrounding",
+      "generated": false,
+      "path": "lib/vm/src/numpy_native.cpp",
+      "codeLines": 174
+    },
+    {
+      "repository": "esp32",
+      "group": "application",
+      "generated": false,
+      "path": "app/diagram-control/include/config.h",
+      "codeLines": 34
+    },
+    {
+      "repository": "esp32",
+      "group": "application",
+      "generated": false,
+      "path": "app/diagram-control/include/device_name.h",
+      "codeLines": 3
+    },
+    {
+      "repository": "esp32",
+      "group": "application",
+      "generated": false,
+      "path": "app/diagram-control/src/device_name.cpp",
+      "codeLines": 17
+    },
+    {
+      "repository": "esp32",
+      "group": "application",
+      "generated": false,
+      "path": "app/diagram-control/src/main.cpp",
+      "codeLines": 42
+    },
+    {
+      "repository": "uroa",
+      "group": "drivers",
+      "generated": false,
+      "path": "diagram/ts/ble-wifi/ble-control-transport.ts",
+      "codeLines": 30
+    },
+    {
+      "repository": "uroa",
+      "group": "drivers",
+      "generated": false,
+      "path": "diagram/ts/ble-wifi/robot-wifi.ts",
+      "codeLines": 328
+    },
+    {
+      "repository": "uroa",
+      "group": "services",
+      "generated": false,
+      "path": "diagram/ts/ble-wifi/control-connection.ts",
+      "codeLines": 282
+    },
+    {
+      "repository": "uroa",
+      "group": "services",
+      "generated": false,
+      "path": "diagram/ts/ble-wifi/rpc-client.ts",
+      "codeLines": 171
+    },
+    {
+      "repository": "uroa",
+      "group": "services",
+      "generated": false,
+      "path": "diagram/ts/ble-wifi/device-rpc.ts",
+      "codeLines": 4
+    },
+    {
+      "repository": "uroa",
+      "group": "services",
+      "generated": false,
+      "path": "diagram/ts/ble-wifi/device-telemetry.ts",
+      "codeLines": 13
+    },
+    {
+      "repository": "uroa",
+      "group": "services",
+      "generated": false,
+      "path": "diagram/ts/ble-wifi/bytecode-transfer.ts",
+      "codeLines": 78
+    },
+    {
+      "repository": "uroa",
+      "group": "services",
+      "generated": false,
+      "path": "diagram/ts/ble-wifi/debug-protocol.ts",
+      "codeLines": 316
+    },
+    {
+      "repository": "uroa",
+      "group": "services",
+      "generated": false,
+      "path": "diagram/ts/ble-wifi/rpc-protocol.ts",
+      "codeLines": 134
+    },
+    {
+      "repository": "uroa",
+      "group": "ownership",
+      "generated": false,
+      "path": "diagram/ts/ble-wifi/device-connection.ts",
+      "codeLines": 778
+    },
+    {
+      "repository": "uroa",
+      "group": "ownership",
+      "generated": false,
+      "path": "diagram/ts/hardware/servo.ts",
+      "codeLines": 303
+    },
+    {
+      "repository": "uroa",
+      "group": "ownership",
+      "generated": false,
+      "path": "diagram/ts/hardware/imu.ts",
+      "codeLines": 101
+    },
+    {
+      "repository": "uroa",
+      "group": "ownership",
+      "generated": false,
+      "path": "diagram/ts/hardware/ultrasonic.ts",
+      "codeLines": 98
+    },
+    {
+      "repository": "uroa",
+      "group": "ownership",
+      "generated": false,
+      "path": "diagram/ts/python/remote-session.ts",
+      "codeLines": 117
+    },
+    {
+      "repository": "uroa",
+      "group": "generator",
+      "generated": false,
+      "path": "diagram/rpc/codec-directions.mjs",
+      "codeLines": 9
+    },
+    {
+      "repository": "uroa",
+      "group": "schema",
+      "generated": false,
+      "path": "diagram/rpc/device.proto",
+      "codeLines": 492
+    },
+    {
+      "repository": "uroa",
+      "group": "generator",
+      "generated": false,
+      "path": "diagram/rpc/generate.mjs",
+      "codeLines": 633
+    },
+    {
+      "repository": "uroa",
+      "group": "generator",
+      "generated": false,
+      "path": "diagram/rpc/json-generator.mjs",
+      "codeLines": 102
+    },
+    {
+      "repository": "uroa",
+      "group": "schema",
+      "generated": false,
+      "path": "diagram/rpc/options.proto",
+      "codeLines": 162
+    },
+    {
+      "repository": "uroa",
+      "group": "generator",
+      "generated": false,
+      "path": "diagram/rpc/protocol-generator.mjs",
+      "codeLines": 708
+    },
+    {
+      "repository": "uroa",
+      "group": "schema",
+      "generated": false,
+      "path": "diagram/rpc/protocol.proto",
+      "codeLines": 373
+    },
+    {
+      "repository": "uroa",
+      "group": "generator",
+      "generated": false,
+      "path": "diagram/rpc/records-generator.mjs",
+      "codeLines": 148
+    },
+    {
+      "repository": "uroa",
+      "group": "generator",
+      "generated": false,
+      "path": "diagram/rpc/rpc-routing-generator.mjs",
+      "codeLines": 302
+    },
+    {
+      "repository": "uroa",
+      "group": "generator",
+      "generated": false,
+      "path": "diagram/rpc/transfer-plan-generator.mjs",
+      "codeLines": 310
+    },
+    {
+      "repository": "uroa",
+      "group": "schema",
+      "generated": false,
+      "path": "diagram/rpc/transport.proto",
+      "codeLines": 198
+    },
+    {
+      "repository": "uroa",
+      "group": "generator",
+      "generated": false,
+      "path": "diagram/rpc/upload-generator.mjs",
+      "codeLines": 55
+    },
+    {
+      "repository": "uroa",
+      "group": "generator",
+      "generated": false,
+      "path": "diagram/rpc/wire-commands-generator.mjs",
+      "codeLines": 81
+    },
+    {
+      "repository": "uroa",
+      "group": "generator",
+      "generated": false,
+      "path": "diagram/rpc/wire-generator.mjs",
+      "codeLines": 213
+    },
+    {
+      "repository": "uroa",
+      "group": "schema",
+      "generated": false,
+      "path": "diagram/rpc/wire.proto",
+      "codeLines": 453
+    },
+    {
+      "repository": "uroa",
+      "group": "services",
+      "generated": true,
+      "path": "diagram/ts/ble-wifi/device-control.generated.ts",
+      "codeLines": 146
+    },
+    {
+      "repository": "uroa",
+      "group": "services",
+      "generated": true,
+      "path": "diagram/ts/ble-wifi/device-json.generated.ts",
+      "codeLines": 354
+    },
+    {
+      "repository": "uroa",
+      "group": "services",
+      "generated": true,
+      "path": "diagram/ts/ble-wifi/device-rpc-codec.generated.ts",
+      "codeLines": 54
+    },
+    {
+      "repository": "uroa",
+      "group": "services",
+      "generated": true,
+      "path": "diagram/ts/ble-wifi/device-rpc.generated.ts",
+      "codeLines": 1480
+    },
+    {
+      "repository": "uroa",
+      "group": "services",
+      "generated": true,
+      "path": "diagram/ts/ble-wifi/device-wire.generated.ts",
+      "codeLines": 1393
+    },
+    {
+      "repository": "uroa",
+      "group": "surrounding",
+      "generated": false,
+      "path": "diagram/ts/block.ts",
+      "codeLines": 813
+    },
+    {
+      "repository": "uroa",
+      "group": "surrounding",
+      "generated": false,
+      "path": "diagram/ts/python/remote.ts",
+      "codeLines": 226
+    },
+    {
+      "repository": "uroa",
+      "group": "surrounding",
+      "generated": false,
+      "path": "diagram/ts/camera/camera-feed.ts",
+      "codeLines": 35
+    },
+    {
+      "repository": "uroa",
+      "group": "surrounding",
+      "generated": false,
+      "path": "diagram/ts/ble-wifi/robot-wifi-dialog.ts",
+      "codeLines": 104
+    },
+    {
+      "repository": "uroa",
+      "group": "surrounding",
+      "generated": false,
+      "path": "diagram/ts/python/browser-runtime.ts",
+      "codeLines": 358
+    },
+    {
+      "repository": "uroa",
+      "group": "surrounding",
+      "generated": false,
+      "path": "diagram/ts/python/browser-vm-worker.ts",
+      "codeLines": 399
+    },
+    {
+      "repository": "uroa",
+      "group": "surrounding",
+      "generated": false,
+      "path": "diagram/ts/python/browser-abi.ts",
+      "codeLines": 93
+    },
+    {
+      "repository": "uroa",
+      "group": "surrounding",
+      "generated": false,
+      "path": "diagram/ts/python/python-block.ts",
+      "codeLines": 762
+    },
+    {
+      "repository": "esp32",
+      "group": "surrounding",
+      "generated": false,
+      "path": "app/diagram-control/browser/host.cpp",
+      "codeLines": 336
+    }
+  ]
+}
