@@ -6,7 +6,9 @@ ESP32の移動後、ユーザーの実機ログでBLE接続・認証・Status購
 
 [control-transport.ts](../diagram/ts/transport/control-transport.ts)のtickは、I/O完了を解放した直後に次のReadを開始していた。Readが取得周期以上かかると同じ窓口が毎回期限到達となり、Rpcが送信を開始できなくなる。I/O完了の周回は接続状態の更新後にRpcへ順番を渡し、処理したRead窓口はMapの末尾へ回すよう修正した。これにより送信と他のRead窓口の機会を確保する。タイムアウト値・通信形式・認証は変更していない。
 
-最終の型ビルドと33メソッド・20生成物の照合は成功した。Web公開ビルドも、Nodeヒープ1024MiB・GOMAXPROCS=2で成功した（Vite 30.47秒）。check:distはルートと5アプリ、ローカルJS／CSS参照、92 WebGPU資産を確認した。最初のnpm起動はホストのメモリー不足で失敗したため、Nodeを直接起動して確認を分けた。768MiB設定のViteはヒープ上限へ到達した。既存のgame import混在とBinaryen外部化の警告は継続する。ログはtmp/rpc-io-fairness-typecheck.logとtmp/rpc-io-fairness-web.log。修正後の実機再接続は未確認。テスト・模擬テストは作成・実行していない。今回の変更はブラウザー側だけで、ESP32の再ビルド・書き込みは行っていない。
+最終の型ビルドと33メソッド・20生成物の照合は成功した。Web公開ビルドも、Nodeヒープ1024MiB・GOMAXPROCS=2で成功した（Vite 30.47秒）。check:distはルートと5アプリ、ローカルJS／CSS参照、92 WebGPU資産を確認した。最初のnpm起動はホストのメモリー不足で失敗したため、Nodeを直接起動して確認を分けた。768MiB設定のViteはヒープ上限へ到達した。既存のgame import混在とBinaryen外部化の警告は継続する。ログはtmp/rpc-io-fairness-typecheck.logとtmp/rpc-io-fairness-web.log。ビルド確認時点では、修正後の実機再接続は未確認だった。テスト・模擬テストは作成・実行していない。今回の変更はブラウザー側だけで、ESP32の再ビルド・書き込みは行っていない。
+
+2026-12-01追記：ユーザーから、修正後に「実機で簡単なテストは動作しました」との報告を受けた。確認範囲はこの簡単な実機テストとし、個別の試験内容・対象機能は未記録。
 
 ## 共通Protocol・transport・Rpcと既存機能の移行（2026-11-30）
 
